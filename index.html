@@ -1,0 +1,1197 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hacker: Firewall Breach</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+    body { display: grid; place-items: center; }
+    canvas { width: min(100vw, 177.7778vh); height: min(56.25vw, 100vh); image-rendering: pixelated; }
+  </style>
+</head>
+<body>
+  <script type="module">
+    import * as THREE from 'three';
+
+    // TODO: tuning layout — placeholder arena walls for playtesting.
+    const makeLayout = (walls) => {
+      const rows = Array.from({ length: 24 }, (_, z) => Array.from({ length: 24 }, (_, x) =>
+        x === 0 || z === 0 || x === 23 || z === 23 ? '#' : '.'
+      ));
+      rows[2][2] = 'S';
+      for (const [x, z] of walls) rows[z][x] = '#';
+      return { width: 24, height: 24, rows: rows.map(row => row.join('')) };
+    };
+
+    // ===== Config =====
+    const Config = {
+      levels: [
+        { id: 1, name: 'Entry Point', targetNodes: 3, avCount: 2, laserGates: 0, timeLimit: 150, layout: makeLayout([[7, 6], [8, 6], [15, 10], [15, 11]]) },
+        { id: 2, name: 'Data Vault', targetNodes: 4, avCount: 3, laserGates: 3, timeLimit: 180, layout: makeLayout([[5, 5], [6, 5], [10, 8], [10, 9], [17, 12], [18, 12], [7, 16]]) },
+        { id: 3, name: 'Core Mainframe', targetNodes: 5, avCount: 5, laserGates: 6, timeLimit: 210, layout: makeLayout([[4, 4], [5, 4], [8, 8], [9, 8], [14, 6], [14, 7], [18, 11], [18, 12], [6, 16], [7, 16], [13, 18]]) }
+      ],
+      trace: {
+        hackPerSecond: 4, visibleAvPerSecond: 12, laserTouch: 20,
+        idleReductionPerSecond: 2, dataPacketReduction: 15
+      },
+      cloak: { duration: 4, cooldown: 15 },
+      decoy: { duration: 5, maxPerLevel: 2, attractRadius: 15 },
+      hack: { duration: 3, radius: 2 },
+      laserGate: { onDuration: 3, offDuration: 2 },
+      av: { visionDistance: 12, visionAngleDegrees: 60, returnToPatrolAfterLost: 5 },
+      dataPacket: { traceReduction: 15, restoresStamina: true },
+      render: { width: 320, height: 180, tileWidth: 16, tileHeight: 8 },
+      camera: { pixelsPerUnit: 11.313708498984761 },
+      fx: {
+        crtStrength: 0.16, glitchBlockHeight: 6, glitchSpeed: 18,
+        qualityLow: false // TODO: tuning
+      },
+      player: {
+        width: 0.5, depth: 0.5, height: 0.5, collisionRadius: 0.22, // TODO: tuning
+        walkSpeed: 3, sprintSpeed: 5, maxStamina: 100, sprintDrainPerSecond: 25,
+        staminaRegenPerSecond: 18, regenDelay: 0.6, sprintResumeThreshold: 10,
+        trailCount: 12, trailLife: 0.25, trailSize: 0.08, trailHeight: 0.06
+      },
+      toon: {
+        player: ['c', 'C', 'w'],
+        wall: ['t', 'l', 'v'],
+        test: ['r', 'R', 'p'], // TODO: tuning
+        outline: 'k'
+      },
+      palette: [
+        '#0d0b1e', '#1a1535', '#2b2250', '#433a7a', '#6b5fb0', '#0f4c5c',
+        '#138a9c', '#22d3ee', '#a5f3fc', '#e8f9ff', '#7a1f5c', '#d6336c',
+        '#ff6b9d', '#ffd166', '#4ade80', '#f8f4ff'
+      ],
+      // TODO: tuning — kecepatan jalan/sprint, drain/regen Stamina, kecepatan AV, dan posisi node/AV/laser per level.
+    };
+
+    // ===== EventBus =====
+    class EventBus {
+      #listeners = new Map();
+
+      on(event, fn) {
+        if (!this.#listeners.has(event)) this.#listeners.set(event, new Set());
+        this.#listeners.get(event).add(fn);
+      }
+
+      off(event, fn) {
+        this.#listeners.get(event)?.delete(fn);
+      }
+
+      emit(event, data) {
+        for (const fn of this.#listeners.get(event) ?? []) fn(data);
+      }
+    }
+
+    // ===== PixelFont =====
+    class PixelFont {
+      static glyphs = {
+        A: ['010','101','111','101','101'], B: ['110','101','110','101','110'], C: ['011','100','100','100','011'],
+        D: ['110','101','101','101','110'], E: ['111','100','110','100','111'], F: ['111','100','110','100','100'],
+        G: ['011','100','101','101','011'], H: ['101','101','111','101','101'], I: ['111','010','010','010','111'],
+        J: ['001','001','001','101','010'], K: ['101','101','110','101','101'], L: ['100','100','100','100','111'],
+        M: ['101','111','111','101','101'], N: ['101','111','111','111','101'], O: ['010','101','101','101','010'],
+        P: ['110','101','110','100','100'], Q: ['010','101','101','111','011'], R: ['110','101','110','101','101'],
+        S: ['011','100','010','001','110'], T: ['111','010','010','010','010'], U: ['101','101','101','101','111'],
+        V: ['101','101','101','101','010'], W: ['101','101','111','111','101'], X: ['101','101','010','101','101'],
+        Y: ['101','101','010','010','010'], Z: ['111','001','010','100','111'],
+        0: ['111','101','101','101','111'], 1: ['010','110','010','010','111'], 2: ['110','001','010','100','111'],
+        3: ['110','001','010','001','110'], 4: ['101','101','111','001','001'], 5: ['111','100','110','001','110'],
+        6: ['011','100','110','101','010'], 7: ['111','001','010','010','010'], 8: ['010','101','010','101','010'],
+        9: ['010','101','011','001','110'], '>': ['100','010','001','010','100'], '_': ['000','000','000','000','111'],
+        ':': ['000','010','000','010','000'], '%': ['101','001','010','100','101'], '/': ['001','001','010','100','100'],
+        '!': ['010','010','010','000','010'], '-': ['000','000','111','000','000'], '.': ['000','000','000','000','010'],
+        ' ': ['000','000','000','000','000']
+      };
+
+      static color(colorKey) {
+        const index = { k: 0, d: 1, m: 2, l: 3, v: 4, t: 5, c: 6, C: 7, w: 8, W: 9, r: 10, R: 11, p: 12, y: 13, g: 14, h: 15 }[colorKey];
+        if (index === undefined || !Config.palette[index]) throw new Error(`Unknown PixelFont colorKey: ${colorKey}`);
+        return Config.palette[index];
+      }
+      static measureText(text, scale = 1) { return { w: Math.max(0, [...text].length * 4 - 1) * scale, h: 5 * scale }; }
+      static drawText(ctx, text, x, y, colorKey, scale = 1) {
+        ctx.fillStyle = PixelFont.color(colorKey);
+        let cursor = Math.round(x);
+        for (const char of text.toUpperCase()) {
+          const glyph = PixelFont.glyphs[char] ?? PixelFont.glyphs[' '];
+          for (let row = 0; row < 5; row++) for (let col = 0; col < 3; col++) {
+            if (glyph[row][col] === '1') ctx.fillRect(cursor + col * scale, Math.round(y) + row * scale, scale, scale);
+          }
+          cursor += 4 * scale;
+        }
+      }
+    }
+
+    function drawTextCentered(ctx, text, cx, y, colorKey, scale = 1) {
+      PixelFont.drawText(ctx, text, Math.round(cx - PixelFont.measureText(text, scale).w / 2), y, colorKey, scale);
+    }
+
+    function drawBar(ctx, x, y, w, h, value01, fillKey, frameKey) {
+      x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+      ctx.fillStyle = PixelFont.color(frameKey);
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = PixelFont.color('k');
+      ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+      ctx.fillStyle = PixelFont.color(fillKey);
+      ctx.fillRect(x + 1, y + 1, Math.max(0, Math.floor((w - 2) * Math.max(0, Math.min(1, value01)))), Math.max(0, h - 2));
+    }
+
+    // ===== PixelUI =====
+    class PixelUI {
+      constructor() {
+        this.canvas = document.createElement('canvas');
+        this.canvas.width = Config.render.width;
+        this.canvas.height = Config.render.height;
+        this.ctx = this.canvas.getContext('2d', { alpha: true });
+        this.ctx.imageSmoothingEnabled = false;
+        this.texture = new THREE.CanvasTexture(this.canvas);
+        this.texture.minFilter = THREE.NearestFilter;
+        this.texture.magFilter = THREE.NearestFilter;
+        this.texture.generateMipmaps = false;
+        this.texture.flipY = true;
+        this.texture.colorSpace = THREE.SRGBColorSpace;
+        this.dirty = true;
+      }
+      clear() { this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height); this.markDirty(); }
+      getTexture() { return this.texture; }
+      markDirty() { this.dirty = true; }
+      beginFrame() { this.clear(); return this.ctx; }
+      endFrame() { this.markDirty(); }
+      syncTexture() { if (this.dirty) { this.texture.needsUpdate = true; this.dirty = false; } }
+    }
+
+    // ===== Toon Materials =====
+    const ToonLight = { direction: new THREE.Vector3(1, 1, -1).normalize() };
+
+    function createToonMaterial(rampKeys) {
+      const rgb = (key) => {
+        const color = new THREE.Color(PixelFont.color(key));
+        return new THREE.Vector3(color.r, color.g, color.b);
+      };
+      return new THREE.ShaderMaterial({
+        uniforms: { ramp: { value: rampKeys.map(rgb) }, lightDirection: { value: ToonLight.direction } },
+        vertexShader: `
+          varying vec3 worldNormal;
+          varying vec3 viewPosition;
+          void main() {
+            vec4 transformedPosition = vec4(position, 1.0);
+            vec3 transformedNormal = normal;
+            #ifdef USE_INSTANCING
+              transformedPosition = instanceMatrix * transformedPosition;
+              transformedNormal = mat3(instanceMatrix) * transformedNormal;
+            #endif
+            vec4 mvPosition = modelViewMatrix * transformedPosition;
+            viewPosition = mvPosition.xyz;
+            worldNormal = normalize(mat3(modelMatrix) * transformedNormal);
+            gl_Position = projectionMatrix * mvPosition;
+          }`,
+        fragmentShader: `
+          uniform vec3 ramp[3];
+          uniform vec3 lightDirection;
+          varying vec3 worldNormal;
+          varying vec3 viewPosition;
+          void main() {
+            vec3 n = normalize(worldNormal);
+            float light = dot(n, normalize(lightDirection));
+            float band = light > 0.55 ? 2.0 : (light > -0.15 ? 1.0 : 0.0);
+            gl_FragColor = vec4(ramp[int(band)], 1.0);
+          }`,
+        depthTest: true,
+        depthWrite: true,
+        toneMapped: false
+      });
+    }
+
+    // ===== PixelOutline =====
+    function createOutlineMaterial() {
+      const outline = new THREE.Color(PixelFont.color(Config.toon.outline));
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          image: { value: null },
+          depthImage: { value: null },
+          silhouetteMask: { value: null },
+          uResolution: { value: new THREE.Vector2(Config.render.width, Config.render.height) },
+          uOutline: { value: new THREE.Vector3(outline.r, outline.g, outline.b) },
+          uOutlineOn: { value: 1 },
+          uSilhouetteOn: { value: 1 },
+          uSilhouetteColor: { value: new THREE.Vector3(...new THREE.Color(Config.palette[7]).toArray()) }
+        },
+        vertexShader: `varying vec2 uv0; void main() { uv0 = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+        fragmentShader: `
+          uniform sampler2D image;
+          uniform vec2 uResolution;
+            uniform sampler2D depthImage;
+            uniform sampler2D silhouetteMask;
+            uniform vec3 uOutline;
+            uniform float uOutlineOn;
+            uniform float uSilhouetteOn;
+            uniform vec3 uSilhouetteColor;
+          varying vec2 uv0;
+          void main() {
+            vec4 center = texture2D(image, uv0);
+            float centerDepth = texture2D(depthImage, uv0).r;
+            vec2 px = 1.0 / uResolution;
+            float edge = 0.0;
+            float silhouetteEdge = 0.0;
+            for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+              if (x == 0 && y == 0) continue;
+              float sampleDepth = texture2D(depthImage, uv0 + vec2(float(x), float(y)) * px).r;
+              if (abs(centerDepth - sampleDepth) > 0.001) edge = 1.0;
+              if (texture2D(silhouetteMask, uv0).a < 0.5 && texture2D(silhouetteMask, uv0 + vec2(float(x), float(y)) * px).a > 0.5) silhouetteEdge = 1.0;
+            }
+            if (uSilhouetteOn > 0.5 && silhouetteEdge > 0.0) gl_FragColor = vec4(uSilhouetteColor, 1.0);
+            else gl_FragColor = uOutlineOn > 0.5 && edge > 0.0 ? vec4(uOutline, 1.0) : center;
+          }`,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false
+      });
+    }
+
+    // ===== PixelPipeline =====
+    class PixelPipeline {
+      constructor(renderer) {
+        this.renderer = renderer;
+        const gl = renderer.getContext();
+        const webgl2 = renderer.capabilities.isWebGL2;
+        const highp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+        this.capabilities = {
+          webgl2,
+          floatTarget: Boolean(gl.getExtension(webgl2 ? 'EXT_color_buffer_float' : 'WEBGL_color_buffer_float')),
+          halfFloatTarget: Boolean(gl.getExtension(webgl2 ? 'EXT_color_buffer_float' : 'EXT_color_buffer_half_float')),
+          maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+          fragmentHighp: highp ? highp.precision : 0
+        };
+        this.passAvailable = { scene: true, silhouette: true, outline: true, glitch: true, palette: true, composite: true };
+        this.passWarned = Object.create(null);
+        this.target = new THREE.WebGLRenderTarget(Config.render.width, Config.render.height, {
+          type: THREE.UnsignedByteType,
+          minFilter: THREE.NearestFilter,
+          magFilter: THREE.NearestFilter,
+          generateMipmaps: false,
+          depthBuffer: true,
+          stencilBuffer: false
+        });
+        this.target.depthTexture = new THREE.DepthTexture(Config.render.width, Config.render.height, THREE.UnsignedIntType, undefined, undefined, undefined, undefined, undefined, THREE.DepthFormat);
+        this.target.texture.generateMipmaps = false;
+        this.target.texture.minFilter = THREE.NearestFilter;
+        this.target.texture.magFilter = THREE.NearestFilter;
+
+        this.outlineTarget = new THREE.WebGLRenderTarget(Config.render.width, Config.render.height, {
+          type: THREE.UnsignedByteType,
+          minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+          generateMipmaps: false, depthBuffer: false, stencilBuffer: false
+        });
+        this.glitchTarget = new THREE.WebGLRenderTarget(Config.render.width, Config.render.height, {
+          type: THREE.UnsignedByteType,
+          minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+          generateMipmaps: false, depthBuffer: false, stencilBuffer: false
+        });
+        this.glitchTarget.texture.colorSpace = THREE.NoColorSpace;
+        this.silhouetteTarget = new THREE.WebGLRenderTarget(Config.render.width, Config.render.height, {
+          type: THREE.UnsignedByteType,
+          minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+          generateMipmaps: false, depthBuffer: false, stencilBuffer: false
+        });
+        this.silhouetteTarget.texture.colorSpace = THREE.NoColorSpace;
+
+        this.paletteTarget = new THREE.WebGLRenderTarget(Config.render.width, Config.render.height, {
+          type: THREE.UnsignedByteType,
+          minFilter: THREE.NearestFilter,
+          magFilter: THREE.NearestFilter,
+          generateMipmaps: false,
+          depthBuffer: false,
+          stencilBuffer: false
+        });
+        this.paletteTarget.texture.colorSpace = THREE.SRGBColorSpace;
+        this.target.texture.colorSpace = THREE.NoColorSpace;
+        this.compositeTarget = new THREE.WebGLRenderTarget(Config.render.width, Config.render.height, {
+          type: THREE.UnsignedByteType,
+          minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+          generateMipmaps: false, depthBuffer: false, stencilBuffer: false
+        });
+        this.compositeTarget.texture.colorSpace = THREE.SRGBColorSpace;
+        this.ui = new PixelUI();
+        const colors = Config.palette.map(hex => {
+          const color = new THREE.Color(hex).convertLinearToSRGB();
+          return new THREE.Vector3(color.r, color.g, color.b);
+        });
+        const bayer = [
+          -0.5, 0, -0.375, 0.125,
+          0.25, -0.25, 0.375, -0.125,
+          -0.3125, 0.1875, -0.4375, 0.0625,
+          0.4375, -0.0625, 0.3125, -0.1875
+        ];
+        this.quadScene = new THREE.Scene();
+        this.quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+        this.glitchMaterial = new THREE.ShaderMaterial({
+          uniforms: {
+            image: { value: this.outlineTarget.texture },
+            uResolution: { value: new THREE.Vector2(Config.render.width, Config.render.height) },
+            uBlockHeight: { value: Config.fx.glitchBlockHeight },
+            uGlitch: { value: 0 }, uTime: { value: 0 }
+          },
+          vertexShader: `varying vec2 uv0; void main() { uv0 = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+          fragmentShader: `
+            precision highp float;
+            uniform sampler2D image;
+            uniform vec2 uResolution;
+            uniform float uBlockHeight, uGlitch, uTime;
+            varying vec2 uv0;
+            float hash(float v) { return fract(sin(v) * 43758.5453); }
+            float finiteOrZero(float v) { return (isnan(v) || isinf(v)) ? 0.0 : v; }
+            void main() {
+              vec2 resolution = max(uResolution, vec2(1.0));
+              float blockHeight = max(1.0, finiteOrZero(uBlockHeight));
+              float time = clamp(finiteOrZero(uTime), 0.0, 1000000.0);
+              float intensity = clamp(finiteOrZero(uGlitch), 0.0, 1.0);
+              float rowBlock = floor(floor(uv0.y * resolution.y) / blockHeight);
+              float noise = hash(rowBlock * 17.0 + floor(time * ${Config.fx.glitchSpeed.toFixed(1)}) * 91.0);
+              float glitchAmount = step(0.72, noise) * intensity;
+              float offset = (noise - 0.5) * 0.08 * glitchAmount;
+              vec2 uv = clamp(uv0 + vec2(offset, 0.0), vec2(0.0), vec2(1.0));
+              float split = glitchAmount / resolution.x;
+              gl_FragColor = vec4(
+                texture2D(image, clamp(uv + vec2(split, 0.0), vec2(0.0), vec2(1.0))).r,
+                texture2D(image, uv).g,
+                texture2D(image, clamp(uv - vec2(split, 0.0), vec2(0.0), vec2(1.0))).b,
+                1.0
+              );
+            }`,
+          depthTest: false, depthWrite: false, toneMapped: false
+        });
+        this.glitchScene = new THREE.Scene();
+        this.glitchScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.glitchMaterial));
+        this.paletteMaterial = new THREE.ShaderMaterial({
+          uniforms: {
+            image: { value: this.glitchTarget.texture },
+            uResolution: { value: new THREE.Vector2(Config.render.width, Config.render.height) },
+            uDitherStrength: { value: 0 },
+            uBayer: { value: bayer },
+            uPalette: { value: colors }
+          },
+          vertexShader: `varying vec2 uv0; void main() { uv0 = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+          fragmentShader: `
+            precision highp float;
+            uniform sampler2D image;
+            uniform vec2 uResolution;
+            uniform float uDitherStrength;
+            uniform float uBayer[16];
+            uniform vec3 uPalette[16];
+            varying vec2 uv0;
+            vec3 linearToSRGB(vec3 value) {
+              vec3 low = value * 12.92;
+              vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+              return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
+            }
+            vec3 sRGBToLinear(vec3 value) {
+              vec3 low = value / 12.92;
+              vec3 high = pow((value + 0.055) / 1.055, vec3(2.4));
+              return mix(high, low, lessThanEqual(value, vec3(0.04045)));
+            }
+            void main() {
+            vec3 color = texture2D(image, uv0).rgb;
+              vec2 pixel = mod(floor(uv0 * uResolution), 4.0);
+              float threshold = uBayer[int(pixel.y) * 4 + int(pixel.x)];
+              color = clamp(linearToSRGB(color) + threshold * uDitherStrength, 0.0, 1.0);
+              vec3 nearest = uPalette[0];
+              float bestDistance = distance(color, nearest);
+              for (int i = 1; i < 16; i++) {
+                float candidateDistance = distance(color, uPalette[i]);
+                if (candidateDistance < bestDistance) {
+                  bestDistance = candidateDistance;
+                  nearest = uPalette[i];
+                }
+              }
+              gl_FragColor = vec4(sRGBToLinear(nearest), 1.0);
+            }`,
+          depthTest: false,
+          depthWrite: false
+        });
+        this.displayMaterial = new THREE.ShaderMaterial({
+          uniforms: { image: { value: this.compositeTarget.texture }, uCrt: { value: 0 }, uResolution: { value: new THREE.Vector2(Config.render.width, Config.render.height) } },
+          vertexShader: `varying vec2 uv0; void main() { uv0 = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+          fragmentShader: `
+            uniform sampler2D image;
+            uniform float uCrt;
+            uniform vec2 uResolution;
+            varying vec2 uv0;
+            vec3 linearToSRGB(vec3 value) {
+              vec3 low = value * 12.92;
+              vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+              return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
+            }
+            void main() {
+              vec3 color = texture2D(image, uv0).rgb;
+              float crt = (isnan(uCrt) || isinf(uCrt)) ? 0.0 : clamp(uCrt, 0.0, 1.0);
+              float strength = (isnan(${Config.fx.crtStrength.toFixed(2)}) || isinf(${Config.fx.crtStrength.toFixed(2)})) ? 0.0 : clamp(${Config.fx.crtStrength.toFixed(2)}, 0.0, 1.0);
+              color *= 1.0 - mod(floor(uv0.y * max(uResolution.y, 1.0)), 2.0) * crt * strength;
+              gl_FragColor = vec4(linearToSRGB(color), 1.0);
+            }
+          `,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false
+        });
+        this.quadMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.displayMaterial);
+        this.quadScene.add(this.quadMesh);
+        this.paletteScene = new THREE.Scene();
+        this.paletteScene.add(new THREE.Mesh(this.quadMesh.geometry, this.paletteMaterial));
+        this.outlineMaterial = createOutlineMaterial();
+        this.outlineMaterial.uniforms.image.value = this.target.texture;
+        this.outlineMaterial.uniforms.depthImage.value = this.target.depthTexture;
+        this.outlineScene = new THREE.Scene();
+        this.outlineScene.add(new THREE.Mesh(this.quadMesh.geometry, this.outlineMaterial));
+        this.silhouetteScene = new THREE.Scene();
+        this.silhouetteMesh = null;
+        this.silhouetteMaterial = new THREE.ShaderMaterial({
+          uniforms: {
+            sceneDepth: { value: this.target.depthTexture },
+            uResolution: { value: new THREE.Vector2(Config.render.width, Config.render.height) }
+          },
+          vertexShader: `void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+          fragmentShader: `
+            uniform sampler2D sceneDepth;
+            uniform vec2 uResolution;
+            void main() {
+              float sceneZ = texture2D(sceneDepth, gl_FragCoord.xy / uResolution).r;
+              if (gl_FragCoord.z <= sceneZ + 0.00001) discard;
+              gl_FragColor = vec4(1.0);
+            }`,
+          depthTest: false,
+          depthWrite: false,
+          transparent: false,
+          toneMapped: false
+        });
+        this.outlineMaterial.uniforms.silhouetteMask.value = this.silhouetteTarget.texture;
+        this.compositeScene = new THREE.Scene();
+        this.compositeBaseMaterial = new THREE.ShaderMaterial({
+          uniforms: { image: { value: this.paletteTarget.texture } },
+          vertexShader: `varying vec2 uv0; void main() { uv0 = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+          fragmentShader: `uniform sampler2D image; varying vec2 uv0; void main() { gl_FragColor = texture2D(image, uv0); }`,
+          depthTest: false, depthWrite: false, toneMapped: false
+        });
+        this.compositeScene.add(new THREE.Mesh(this.quadMesh.geometry, this.compositeBaseMaterial));
+        this.uiMaterial = new THREE.MeshBasicMaterial({ map: this.ui.getTexture(), transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+        this.uiMaterial.color.setRGB(1, 1, 1);
+        this.compositeScene.add(new THREE.Mesh(this.quadMesh.geometry, this.uiMaterial));
+        this.debugMode = 4;
+        this.debugModeNames = ['SCENE', 'OUTLINE', 'GLITCH', 'PALETTE', 'FINAL'];
+        this.debugModeTextures = [this.target.texture, this.outlineTarget.texture, this.glitchTarget.texture, this.paletteTarget.texture, this.compositeTarget.texture];
+        this.displayMaterial.uniforms.image.value = this.debugModeTextures[this.debugMode];
+        for (const [name, target] of Object.entries({ scene: this.target, silhouette: this.silhouetteTarget, outline: this.outlineTarget, glitch: this.glitchTarget, palette: this.paletteTarget, composite: this.compositeTarget })) {
+          this.validateTarget(name, target);
+        }
+        this.postEffects = { dither: false, crt: false, glitch: false };
+        this.scale = 1;
+        this.resizeObserver = new ResizeObserver(() => this.resize());
+        this.resizeObserver.observe(document.documentElement);
+        this.resize();
+        this.watchDpr();
+      }
+
+      validateTarget(name, target) {
+        const previous = this.renderer.getRenderTarget();
+        try {
+          this.renderer.setRenderTarget(target);
+          const status = this.renderer.getContext().checkFramebufferStatus(this.renderer.getContext().FRAMEBUFFER);
+          if (status !== this.renderer.getContext().FRAMEBUFFER_COMPLETE) throw new Error(`framebuffer status ${status}`);
+        } catch (error) {
+          this.passAvailable[name] = false;
+          this.warnPass(name, error);
+        } finally {
+          this.renderer.setRenderTarget(previous);
+        }
+      }
+
+      warnPass(name, error) {
+        if (this.passWarned[name]) return;
+        this.passWarned[name] = true;
+        console.warn(`[PixelPipeline] ${name} pass disabled; using fallback.`, error);
+      }
+
+      runPass(name, target, scene, camera) {
+        if (!this.passAvailable[name]) return false;
+        try {
+          const gl = this.renderer.getContext();
+          while (gl.getError() !== gl.NO_ERROR) { /* discard stale errors from the prior pass */ }
+          this.renderer.setRenderTarget(target);
+          this.renderer.setViewport(0, 0, Config.render.width, Config.render.height);
+          this.renderer.setScissorTest(false);
+          this.renderer.clear(true, true, true);
+          this.renderer.render(scene, camera);
+          const error = gl.getError();
+          if (error !== gl.NO_ERROR) throw new Error(`WebGL error ${error}`);
+          return true;
+        } catch (error) {
+          this.passAvailable[name] = false;
+          this.warnPass(name, error);
+          return false;
+        }
+      }
+
+      setDebugMode(mode) {
+        this.debugMode = (mode + this.debugModeNames.length) % this.debugModeNames.length;
+        this.displayMaterial.uniforms.image.value = this.debugModeTextures[this.debugMode];
+        return this.debugModeNames[this.debugMode];
+      }
+
+      getCapabilityLine() {
+        const c = this.capabilities;
+        return `WebGL2 ${c.webgl2 ? 'yes' : 'no'} | float RT ${c.floatTarget ? 'yes' : 'no'} | half-float RT ${c.halfFloatTarget ? 'yes' : 'no'} | max texture ${c.maxTextureSize} | fragment highp ${c.fragmentHighp} bits`;
+      }
+
+      watchDpr() {
+        this.dprQuery?.removeEventListener('change', this.onDprChange);
+        this.dprQuery = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+        this.onDprChange = () => { this.resize(); this.watchDpr(); };
+        this.dprQuery.addEventListener('change', this.onDprChange, { once: true });
+      }
+
+      resize() {
+        const dpr = window.devicePixelRatio || 1;
+        const width = Math.floor(window.innerWidth * dpr);
+        const height = Math.floor(window.innerHeight * dpr);
+        this.renderer.setPixelRatio(1);
+        this.renderer.setSize(width, height, false);
+        this.renderer.domElement.style.width = `${window.innerWidth}px`;
+        this.renderer.domElement.style.height = `${window.innerHeight}px`;
+        this.scale = Math.max(1, Math.floor(Math.min(width / Config.render.width, height / Config.render.height)));
+        this.canvasWidth = width;
+        this.canvasHeight = height;
+      }
+
+      renderScene(scene, camera, time = 0) {
+        const { renderer } = this;
+        if (!this.runPass('scene', this.target, scene, camera)) {
+          console.warn('[PixelPipeline] scene target failed; rendering scene directly to canvas.');
+          renderer.setRenderTarget(null);
+          renderer.setScissorTest(false);
+          renderer.setViewport(0, 0, this.canvasWidth, this.canvasHeight);
+          renderer.clear(true, true, true);
+          renderer.render(scene, camera);
+          return;
+        }
+        if (this.silhouetteMesh && this.passAvailable.silhouette) {
+          try {
+            renderer.setRenderTarget(this.silhouetteTarget);
+            renderer.setViewport(0, 0, Config.render.width, Config.render.height);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear(true, true, true);
+            renderer.render(this.silhouetteScene, camera);
+          } catch (error) {
+            this.passAvailable.silhouette = false;
+            this.outlineMaterial.uniforms.uSilhouetteOn.value = 0;
+            this.warnPass('silhouette', error);
+          }
+        }
+
+        let sceneTexture = this.target.texture;
+        if (this.runPass('outline', this.outlineTarget, this.outlineScene, this.quadCamera)) sceneTexture = this.outlineTarget.texture;
+        else this.outlineMaterial.uniforms.uSilhouetteOn.value = 0;
+
+        this.glitchMaterial.uniforms.image.value = sceneTexture;
+        this.glitchMaterial.uniforms.uTime.value = Number.isFinite(time) ? Math.max(0, Math.min(time, 1000000)) : 0;
+        if (this.runPass('glitch', this.glitchTarget, this.glitchScene, this.quadCamera)) sceneTexture = this.glitchTarget.texture;
+
+        this.paletteMaterial.uniforms.image.value = sceneTexture;
+        if (this.runPass('palette', this.paletteTarget, this.paletteScene, this.quadCamera)) sceneTexture = this.paletteTarget.texture;
+
+        let finalTexture = sceneTexture;
+        if (this.passAvailable.composite) {
+          this.compositeBaseMaterial.uniforms.image.value = sceneTexture;
+          this.ui.syncTexture();
+          if (this.runPass('composite', this.compositeTarget, this.compositeScene, this.quadCamera)) finalTexture = this.compositeTarget.texture;
+        }
+
+        const debugIndex = this.debugMode;
+        const modeTextures = [this.target.texture, this.outlineTarget.texture, this.glitchTarget.texture, this.paletteTarget.texture, finalTexture];
+        this.displayMaterial.uniforms.image.value = debugIndex === 1 && !this.passAvailable.outline ? this.target.texture
+          : debugIndex === 2 && !this.passAvailable.glitch ? (this.passAvailable.outline ? this.outlineTarget.texture : this.target.texture)
+          : debugIndex === 3 && !this.passAvailable.palette ? (this.passAvailable.glitch ? this.glitchTarget.texture : sceneTexture)
+          : modeTextures[debugIndex];
+        this.displayMaterial.uniforms.uCrt.value = debugIndex === 4 ? this.crt : 0;
+        renderer.setRenderTarget(null);
+        renderer.setScissorTest(true);
+        renderer.setScissor(0, 0, this.canvasWidth, this.canvasHeight);
+        renderer.setViewport(0, 0, this.canvasWidth, this.canvasHeight);
+        renderer.setClearColor(0x000000);
+        renderer.clear(true, true, true);
+        const width = Config.render.width * this.scale;
+        const height = Config.render.height * this.scale;
+        const x = Math.floor((this.canvasWidth - width) / 2);
+        const y = Math.floor((this.canvasHeight - height) / 2);
+        renderer.setViewport(x, y, width, height);
+        renderer.setScissor(x, y, width, height);
+        renderer.render(this.quadScene, this.quadCamera);
+        renderer.setScissorTest(false);
+      }
+
+      getScale() { return this.scale; }
+
+      setPlayerSilhouette(mesh) {
+        if (!this.silhouetteMesh) {
+          this.silhouetteMesh = new THREE.Mesh(mesh.geometry, this.silhouetteMaterial);
+          this.silhouetteScene.add(this.silhouetteMesh);
+        }
+        this.silhouetteMesh.position.copy(mesh.position);
+        this.silhouetteMesh.quaternion.copy(mesh.quaternion);
+        this.silhouetteMesh.scale.copy(mesh.scale);
+      }
+
+      effectIntensity(value) {
+        return Math.max(0, Math.min(1, typeof value === 'boolean' ? Number(value) : Number(value) || 0));
+      }
+
+      setPostEffects({ dither = this.dither, crt = this.crt, glitch = this.glitch, outline = this.outline, silhouette = this.silhouette } = {}) {
+        this.crt = Config.fx.qualityLow ? 0 : this.effectIntensity(crt);
+        this.glitch = Config.fx.qualityLow ? 0 : this.effectIntensity(glitch);
+        this.dither = Config.fx.qualityLow ? false : Boolean(dither);
+        this.outline = outline ?? true;
+        this.silhouette = silhouette ?? true;
+        this.postEffects.dither = this.dither;
+        this.postEffects.crt = this.crt;
+        this.postEffects.glitch = this.glitch;
+        this.paletteMaterial.uniforms.uDitherStrength.value = this.dither ? 1 / 8 : 0;
+        this.outlineMaterial.uniforms.uOutlineOn.value = this.outline ? 1 : 0;
+        this.outlineMaterial.uniforms.uSilhouetteOn.value = this.silhouette ? 1 : 0;
+        this.displayMaterial.uniforms.uCrt.value = this.crt;
+        this.glitchMaterial.uniforms.uGlitch.value = this.glitch;
+      }
+
+      setGlitchIntensity(value) { this.setPostEffects({ glitch: value }); }
+    }
+
+    // ===== IsoCamera =====
+    class IsoCamera {
+      constructor() {
+        const halfWidth = Config.render.width / (2 * Config.camera.pixelsPerUnit);
+        const halfHeight = Config.render.height / (2 * Config.camera.pixelsPerUnit);
+        this.camera = new THREE.OrthographicCamera(-halfWidth, halfWidth, halfHeight, -halfHeight, 0.1, 1000);
+        this.camera.position.set(0, 0, 1);
+        this.elevation = THREE.MathUtils.degToRad(30);
+        this.azimuth = THREE.MathUtils.degToRad(45);
+        this.rotation = null;
+        this.target = new THREE.Vector3();
+        this.focus = new THREE.Vector3();
+        this.focusReady = false;
+        this.followSharpness = 10;
+        this.offset = new THREE.Vector3();
+        this.right = new THREE.Vector3();
+        this.forward = new THREE.Vector3();
+        this.cameraRight = new THREE.Vector3();
+        this.cameraUp = new THREE.Vector3();
+        this.snappedFocus = new THREE.Vector3();
+        this.pixelWorldSize = 1 / Config.camera.pixelsPerUnit;
+        this.applyView();
+      }
+
+      setTarget(obj) {
+        this.targetSource = obj;
+      }
+
+      rotate(dir) {
+        if ((dir !== -1 && dir !== 1) || this.rotation) return;
+        const start = this.azimuth;
+        const destination = Math.round((start - THREE.MathUtils.degToRad(45)) / (Math.PI / 2)) * (Math.PI / 2)
+          + THREE.MathUtils.degToRad(45) + dir * (Math.PI / 2);
+        this.rotation = { start, destination, elapsed: 0, duration: 0.25 };
+      }
+
+      getRight(out = this.cameraRight) { return out.copy(this.right); }
+      getForward(out = this.cameraUp) { return out.copy(this.forward); }
+
+      update(dt) {
+        if (this.targetSource) {
+          if (this.targetSource.isObject3D) this.targetSource.getWorldPosition(this.target);
+          else this.target.copy(this.targetSource);
+        }
+        if (!this.focusReady) {
+          this.focus.copy(this.target);
+          this.focusReady = true;
+        } else {
+          this.focus.lerp(this.target, 1 - Math.exp(-this.followSharpness * dt));
+        }
+        if (this.rotation) {
+          this.rotation.elapsed = Math.min(this.rotation.elapsed + dt, this.rotation.duration);
+          const t = this.rotation.elapsed / this.rotation.duration;
+          const eased = t * t * (3 - 2 * t);
+          this.azimuth = THREE.MathUtils.lerp(this.rotation.start, this.rotation.destination, eased);
+          if (t === 1) {
+            this.azimuth = this.rotation.destination;
+            this.rotation = null;
+          }
+        }
+        this.applyView();
+      }
+
+      applyView() {
+        const horizontal = Math.cos(this.elevation);
+        this.offset.set(
+          Math.sin(this.azimuth) * horizontal,
+          Math.sin(this.elevation),
+          Math.cos(this.azimuth) * horizontal
+        ).multiplyScalar(30);
+
+        // Derive camera orientation from the current azimuth/elevation every frame.
+        this.camera.position.copy(this.focus).add(this.offset);
+        this.camera.lookAt(this.focus);
+        this.camera.updateMatrixWorld();
+        this.cameraRight.setFromMatrixColumn(this.camera.matrixWorld, 0);
+        this.cameraUp.setFromMatrixColumn(this.camera.matrixWorld, 1);
+
+        // Snap the view focus in camera space; preserve the unsnapped smoothing state.
+        this.snappedFocus.copy(this.focus);
+        const rightDot = this.snappedFocus.dot(this.cameraRight);
+        const upDot = this.snappedFocus.dot(this.cameraUp);
+        const dx = Math.round(rightDot / this.pixelWorldSize) * this.pixelWorldSize - rightDot;
+        const dy = Math.round(upDot / this.pixelWorldSize) * this.pixelWorldSize - upDot;
+        this.snappedFocus.addScaledVector(this.cameraRight, dx).addScaledVector(this.cameraUp, dy);
+        this.camera.position.copy(this.snappedFocus).add(this.offset);
+        this.camera.lookAt(this.snappedFocus);
+        this.camera.updateMatrixWorld();
+        this.right.setFromMatrixColumn(this.camera.matrixWorld, 0).setY(0).normalize();
+        this.forward.setFromMatrixColumn(this.camera.matrixWorld, 1).setY(0).normalize();
+      }
+    }
+
+    // ===== Input =====
+    class Input {
+      constructor(pipeline) {
+        this.pipeline = pipeline;
+        this.down = new Set();
+        this.pressed = new Set();
+        this.mouse = { x: 0, y: 0 };
+        this.moveVector = { x: 0, y: 0 };
+        this.codes = new Set([
+          'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight',
+          'KeyE', 'KeyQ', 'KeyR', 'Escape', 'ArrowLeft', 'ArrowRight', 'Space'
+        ]);
+        window.addEventListener('keydown', (event) => {
+          if (!this.codes.has(event.code)) return;
+          if (['ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) event.preventDefault();
+          if (!event.repeat && !this.down.has(event.code)) this.pressed.add(event.code);
+          this.down.add(event.code);
+        });
+        window.addEventListener('keyup', (event) => this.down.delete(event.code));
+        window.addEventListener('blur', () => this.reset());
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) this.reset();
+        });
+        pipeline.renderer.domElement.addEventListener('mousemove', (event) => {
+          const rect = pipeline.renderer.domElement.getBoundingClientRect();
+          const dpr = window.devicePixelRatio || 1;
+          const canvasX = (event.clientX - rect.left) * dpr;
+          const canvasY = (event.clientY - rect.top) * dpr;
+          const scale = pipeline.getScale();
+          const left = (pipeline.canvasWidth - Config.render.width * scale) / 2;
+          const top = (pipeline.canvasHeight - Config.render.height * scale) / 2;
+          this.mouse.x = (canvasX - left) / scale;
+          this.mouse.y = (canvasY - top) / scale;
+        });
+      }
+
+      isDown(code) { return this.down.has(code); }
+      wasPressed(code) { return this.pressed.has(code); }
+
+      getMoveVector(out = this.moveVector) {
+        const x = Number(this.isDown('KeyD')) - Number(this.isDown('KeyA'));
+        const y = Number(this.isDown('KeyW')) - Number(this.isDown('KeyS'));
+        const length = Math.hypot(x, y) || 1;
+        out.x = x / length;
+        out.y = y / length;
+        return out;
+      }
+
+      endFrame() { this.pressed.clear(); }
+      reset() { this.down.clear(); this.pressed.clear(); }
+      requestPointerLock() { /* Stub for a later input step. */ }
+    }
+
+    // ===== World =====
+    class World {
+      constructor(level) {
+        this.level = level;
+        this.layout = level.layout;
+        this.root = new THREE.Group();
+        this.wallAABBs = [];
+        this.blockerAABBs = [];
+        const { width, height, rows } = this.layout;
+        const tileSize = 1;
+        const floorGeometry = new THREE.PlaneGeometry(tileSize, tileSize);
+        floorGeometry.rotateX(-Math.PI / 2);
+        const floorMaterials = [1, 2].map(index => new THREE.MeshBasicMaterial({ color: Config.palette[index] }));
+        const floorCapacities = [0, 0];
+        for (let row = 0; row < height; row++) for (let col = 0; col < width; col++) {
+          if (rows[row][col] !== '#') floorCapacities[(col + row) % 2]++;
+        }
+        const floors = floorMaterials.map((material, i) => new THREE.InstancedMesh(floorGeometry, material, floorCapacities[i]));
+        const wallMesh = new THREE.InstancedMesh(
+          new THREE.BoxGeometry(tileSize, 1.5, tileSize),
+          createToonMaterial(Config.toon.wall),
+          rows.reduce((n, row) => n + [...row].filter(cell => cell === '#').length, 0)
+        );
+        const matrix = new THREE.Matrix4();
+        const floorCounts = [0, 0];
+        let wallCount = 0;
+        this.spawn = null;
+        for (let row = 0; row < height; row++) for (let col = 0; col < width; col++) {
+          const cell = rows[row][col];
+          const world = this.tileToWorld(col, row);
+          if (cell === '#') {
+            matrix.makeTranslation(world.x, 0.75, world.z);
+            wallMesh.setMatrixAt(wallCount++, matrix);
+            this.wallAABBs.push({ minX: world.x - 0.5, maxX: world.x + 0.5, minZ: world.z - 0.5, maxZ: world.z + 0.5 });
+          } else {
+            const checker = (col + row) % 2;
+            matrix.makeTranslation(world.x, 0, world.z);
+            floors[checker].setMatrixAt(floorCounts[checker]++, matrix);
+            if (cell === 'S') this.spawn = world;
+          }
+        }
+        floors.forEach(mesh => this.root.add(mesh));
+        this.root.add(wallMesh);
+
+        // Thin floor grid as one LineSegments draw call.
+        const vertices = [];
+        for (let x = 0; x <= width; x++) vertices.push(x - width / 2, 0.006, -height / 2, x - width / 2, 0.006, height / 2);
+        for (let z = 0; z <= height; z++) vertices.push(-width / 2, 0.006, z - height / 2, width / 2, 0.006, z - height / 2);
+        const gridGeometry = new THREE.BufferGeometry();
+        gridGeometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+        this.root.add(new THREE.LineSegments(gridGeometry, new THREE.LineBasicMaterial({ color: Config.palette[3] })));
+      }
+
+      tileToWorld(col, row) { return { x: col - this.layout.width / 2 + 0.5, z: row - this.layout.height / 2 + 0.5 }; }
+      worldToTile(x, z) { return { col: Math.floor(x + this.layout.width / 2), row: Math.floor(z + this.layout.height / 2) }; }
+      getSpawn() { return { ...this.spawn }; }
+      isBlocked(x, z) {
+        if (this.blockerAABBs.some(box => x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ)) return true;
+        const { col, row } = this.worldToTile(x, z);
+        return col < 0 || row < 0 || col >= this.layout.width || row >= this.layout.height || this.layout.rows[row][col] === '#';
+      }
+      addBlockerAABB(box) { this.blockerAABBs.push(box); }
+      getWallAABBs() { return this.wallAABBs; }
+      raycastWall(from, to) {
+        let { col, row } = this.worldToTile(from.x, from.z);
+        const end = this.worldToTile(to.x, to.z);
+        const dx = to.x - from.x, dz = to.z - from.z;
+        const stepX = Math.sign(dx), stepZ = Math.sign(dz);
+        const deltaX = dx ? Math.abs(1 / dx) : Infinity, deltaZ = dz ? Math.abs(1 / dz) : Infinity;
+        const edgeX = col - this.layout.width / 2 + (stepX > 0 ? 1 : 0);
+        const edgeZ = row - this.layout.height / 2 + (stepZ > 0 ? 1 : 0);
+        let maxX = dx ? (edgeX - from.x) / dx : Infinity;
+        let maxZ = dz ? (edgeZ - from.z) / dz : Infinity;
+        for (let i = 0; i < this.layout.width + this.layout.height + 1; i++) {
+          if (this.isBlocked(col - this.layout.width / 2 + 0.5, row - this.layout.height / 2 + 0.5)) return true;
+          if (col === end.col && row === end.row) return false;
+          if (maxX < maxZ) { col += stepX; maxX += deltaX; }
+          else { row += stepZ; maxZ += deltaZ; }
+        }
+        return true;
+      }
+    }
+
+    // ===== Player =====
+    class Player {
+      constructor({ world, input, isoCamera, events, scene }) {
+        this.world = world;
+        this.input = input;
+        this.isoCamera = isoCamera;
+        this.events = events;
+        this.scene = scene;
+        this.radius = Config.player.collisionRadius;
+        this.stamina = Config.player.maxStamina;
+        this.maxStamina = Config.player.maxStamina;
+        this.isSprinting = false;
+        this.regenWait = 0;
+        this.sprintLocked = false;
+        this.position = new THREE.Vector3();
+        this.movement = { x: 0, y: 0 };
+        this.move = new THREE.Vector3();
+        this.rightTemp = new THREE.Vector3();
+        this.forwardTemp = new THREE.Vector3();
+        this.eventPosition = new THREE.Vector3();
+        this.movedEvent = { position: this.eventPosition, isSprinting: false };
+        this.particlePool = Array.from({ length: Config.player.trailCount }, () => {
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(Config.player.trailSize, Config.player.trailSize, Config.player.trailSize),
+            new THREE.MeshBasicMaterial({ color: Config.palette[14], transparent: true }));
+          mesh.visible = false;
+          scene.add(mesh);
+          return { mesh, life: 0 };
+        });
+        this.particleCursor = 0;
+        this.mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(Config.player.width, Config.player.height, Config.player.depth),
+          createToonMaterial(Config.toon.player)
+        );
+        scene.add(this.mesh);
+        this.reset();
+      }
+
+      setPosition(x, z) {
+        this.position.set(x, Config.player.height / 2, z);
+        this.mesh.position.copy(this.position);
+      }
+
+      reset() {
+        const spawn = this.world.getSpawn();
+        this.setPosition(spawn.x, spawn.z);
+        this.stamina = this.maxStamina;
+        this.isSprinting = false;
+        this.sprintLocked = false;
+        this.regenWait = 0;
+        this.events.emit('stamina:changed', { stamina: this.stamina, maxStamina: this.maxStamina });
+      }
+
+      update(dt) {
+        const movement = this.input.getMoveVector(this.movement);
+        this.move.copy(this.isoCamera.getRight(this.rightTemp)).multiplyScalar(movement.x)
+          .addScaledVector(this.isoCamera.getForward(this.forwardTemp), movement.y);
+        const moving = this.move.lengthSq() > 0;
+        if (moving) this.move.normalize();
+
+        const wasSprinting = this.isSprinting;
+        if (this.sprintLocked && this.stamina >= Config.player.sprintResumeThreshold) this.sprintLocked = false;
+        this.isSprinting = moving && this.input.isDown('ShiftLeft') || moving && this.input.isDown('ShiftRight');
+        this.isSprinting = this.isSprinting && this.stamina > 0 && !this.sprintLocked;
+        if (this.isSprinting) {
+          this.stamina = Math.max(0, this.stamina - Config.player.sprintDrainPerSecond * dt);
+          this.regenWait = Config.player.regenDelay;
+          if (this.stamina === 0) this.sprintLocked = true;
+        } else if (this.regenWait > 0) {
+          this.regenWait = Math.max(0, this.regenWait - dt);
+        } else {
+          this.stamina = Math.min(this.maxStamina, this.stamina + Config.player.staminaRegenPerSecond * dt);
+        }
+        if (wasSprinting !== this.isSprinting || this.stamina !== this.lastEmittedStamina) {
+          this.events.emit('stamina:changed', { stamina: this.stamina, maxStamina: this.maxStamina, isSprinting: this.isSprinting });
+          this.lastEmittedStamina = this.stamina;
+        }
+
+        const distance = (this.isSprinting ? Config.player.sprintSpeed : Config.player.walkSpeed) * dt;
+        const steps = Math.max(1, Math.ceil(distance / 0.5));
+        const stepX = this.move.x * distance / steps;
+        const stepZ = this.move.z * distance / steps;
+        const beforeX = this.position.x, beforeZ = this.position.z;
+        for (let i = 0; i < steps; i++) {
+          if (!this.collides(this.position.x + stepX, this.position.z)) this.position.x += stepX;
+          if (!this.collides(this.position.x, this.position.z + stepZ)) this.position.z += stepZ;
+        }
+        this.mesh.position.copy(this.position);
+        if (this.position.x !== beforeX || this.position.z !== beforeZ) {
+          this.eventPosition.copy(this.position);
+          this.movedEvent.isSprinting = this.isSprinting;
+          this.events.emit('player:moved', this.movedEvent);
+          this.emitTrail(dt);
+        }
+        this.updateTrail(dt);
+      }
+
+      collides(x, z) {
+        const r = this.radius;
+        return this.world.isBlocked(x - r, z - r) || this.world.isBlocked(x + r, z - r)
+          || this.world.isBlocked(x - r, z + r) || this.world.isBlocked(x + r, z + r);
+      }
+
+      emitTrail() {
+        const particle = this.particlePool[this.particleCursor++ % this.particlePool.length];
+        particle.life = Config.player.trailLife;
+        particle.mesh.position.set(this.position.x, Config.player.trailHeight, this.position.z);
+        particle.mesh.visible = true;
+      }
+
+      updateTrail(dt) {
+        for (const particle of this.particlePool) {
+          if (particle.life <= 0) continue;
+          particle.life -= dt;
+          particle.mesh.visible = particle.life > 0;
+          particle.mesh.material.opacity = Math.max(0, particle.life / Config.player.trailLife);
+        }
+      }
+    }
+
+    // ===== Game =====
+    class Game {
+      static State = Object.freeze({
+        MENU: 'MENU', PLAYING: 'PLAYING', PAUSED: 'PAUSED',
+        WIN: 'WIN', LOSE: 'LOSE', ENDING: 'ENDING'
+      });
+
+      constructor() {
+        this.events = new EventBus();
+        this.state = Game.State.MENU;
+        this.scene = new THREE.Scene();
+        this.isoCamera = new IsoCamera();
+        this.renderer = new THREE.WebGLRenderer({ antialias: false });
+        this.renderer.setPixelRatio(1);
+        this.renderer.setClearColor(0x000000);
+        this.renderer.info.autoReset = false;
+        document.body.append(this.renderer.domElement);
+        this.pipeline = new PixelPipeline(this.renderer);
+        this.pipeline.setPostEffects({ dither: false, crt: 0, glitch: 0 });
+        this.input = new Input(this.pipeline);
+
+        this.pipelineDebug = document.createElement('div');
+        Object.assign(this.pipelineDebug.style, {
+          position: 'fixed', right: '8px', top: '8px', color: '#f8f4ff',
+          font: '10px monospace', textShadow: '1px 1px #000', pointerEvents: 'none'
+        });
+        document.body.append(this.pipelineDebug);
+        this.capabilityDebug = document.createElement('div');
+        Object.assign(this.capabilityDebug.style, {
+          position: 'fixed', right: '8px', top: '24px', color: '#f8f4ff',
+          font: '9px monospace', textShadow: '1px 1px #000', pointerEvents: 'none'
+        });
+        this.capabilityDebug.textContent = this.pipeline.getCapabilityLine();
+        document.body.append(this.capabilityDebug);
+        this.fpsElapsed = 0;
+        this.fpsFrames = 0;
+        this.fpsAverage = 0;
+        this.refreshDebug = false;
+        // TEMP TEST: PixelFont sample and Trace bar; replace with HUD owned by Developer C.
+        this.drawDebugUI();
+
+        this.levelIndex = 0;
+        this.clearKTest = false;
+        this.clearKScene = new THREE.Scene();
+        this.clearKScene.background = new THREE.Color(Config.palette[0]);
+        this.world = new World(Config.levels[this.levelIndex]);
+        this.scene.add(this.world.root);
+        this.player = new Player({ world: this.world, input: this.input, isoCamera: this.isoCamera, events: this.events, scene: this.scene });
+        this.isoCamera.setTarget(this.player.mesh);
+        this.pipeline.setPlayerSilhouette(this.player.mesh);
+        this.testTowers = [[-3, 0, 1], [-1, -2, 2], [2, -3, 1.5]].map(([x, z, height]) => {
+          const tower = new THREE.Mesh(new THREE.BoxGeometry(1, height, 1), createToonMaterial(Config.toon.test));
+          tower.position.set(x, height / 2, z);
+          this.scene.add(tower);
+          this.world.addBlockerAABB({ minX: x - 0.5, maxX: x + 0.5, minZ: z - 0.5, maxZ: z + 0.5 });
+          return tower;
+        });
+        this.directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+        this.scene.add(this.directionalLight);
+        // TEMP TEST: effect toggles and level cycling.
+        window.addEventListener('keydown', (event) => {
+          if (event.key === '1') this.pipeline.setPostEffects({ dither: !this.pipeline.dither });
+          if (event.key === '3') this.pipeline.setPostEffects({ outline: !this.pipeline.outline });
+          if (event.key === '4') this.clearKTest = !this.clearKTest;
+          if (event.key === '5') this.pipeline.setPostEffects({ silhouette: !this.pipeline.silhouette });
+          if (event.key === '6') this.pipeline.setPostEffects({ crt: this.pipeline.crt ? 0 : 1 });
+          if (event.code === 'Digit7') this.pipeline.setGlitchIntensity(1);
+          if (event.code === 'Digit8') {
+            this.pipeline.setDebugMode(this.pipeline.debugMode + 1);
+            this.refreshDebug = true;
+          }
+          if (event.key === '2') {
+            this.scene.remove(this.world.root);
+            this.levelIndex = (this.levelIndex + 1) % Config.levels.length;
+            this.world = new World(Config.levels[this.levelIndex]);
+            this.scene.add(this.world.root);
+            for (const tower of this.testTowers) {
+              this.world.addBlockerAABB({
+                minX: tower.position.x - 0.5, maxX: tower.position.x + 0.5,
+                minZ: tower.position.z - 0.5, maxZ: tower.position.z + 0.5
+              });
+            }
+            this.player.world = this.world;
+            this.player.reset();
+          }
+        });
+        window.addEventListener('keyup', (event) => {
+          if (event.code === 'Digit7') this.pipeline.setGlitchIntensity(0);
+        });
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) this.pauseOnFocusLoss();
+        });
+        window.addEventListener('blur', () => this.pauseOnFocusLoss());
+
+        this.lastTime = 0;
+        requestAnimationFrame(this.frame);
+      }
+
+      setState(newState) {
+        if (!Object.values(Game.State).includes(newState)) throw new Error(`Unknown game state: ${newState}`);
+        const previousState = this.state;
+        this.state = newState;
+        this.drawDebugUI();
+        this.events.emit('state:changed', { previousState, newState });
+      }
+
+      drawDebugUI() {
+        const ctx = this.pipeline.ui.beginFrame();
+        PixelFont.drawText(ctx, `STATE ${this.state}`, 4, 4, 'h');
+        PixelFont.drawText(ctx, 'TRACE 28%', 4, 14, 'y');
+        drawBar(ctx, 4, 23, 48, 6, 0.28, 'y', 'l');
+        this.pipeline.ui.endFrame();
+      }
+
+      pauseOnFocusLoss() {
+        if (this.state === Game.State.PLAYING) this.setState(Game.State.PAUSED);
+      }
+
+      frame = (time) => {
+        const dt = this.lastTime === 0 ? 0 : Math.min((time - this.lastTime) / 1000, 0.05);
+        this.lastTime = time;
+        this.update(dt);
+        this.fpsElapsed += dt;
+        this.fpsFrames++;
+        if (this.fpsElapsed >= 0.5) {
+          this.fpsAverage = this.fpsFrames / this.fpsElapsed;
+          this.fpsElapsed = 0;
+          this.fpsFrames = 0;
+          this.refreshDebug = true;
+        }
+        this.render(time / 1000);
+        this.input.endFrame();
+        requestAnimationFrame(this.frame);
+      };
+
+      update(dt) {
+        this.player.update(dt);
+        if (this.input.wasPressed('ArrowLeft')) this.isoCamera.rotate(-1);
+        if (this.input.wasPressed('ArrowRight')) this.isoCamera.rotate(1);
+        if (this.input.wasPressed('Escape')) {
+          if (this.state === Game.State.PLAYING) this.setState(Game.State.PAUSED);
+          else if (this.state === Game.State.PAUSED) this.setState(Game.State.PLAYING);
+        }
+        this.isoCamera.update(dt);
+        const azimuth = this.isoCamera.azimuth;
+        ToonLight.direction.set(Math.cos(azimuth), 1, -Math.sin(azimuth)).normalize();
+        this.directionalLight.position.copy(ToonLight.direction);
+        switch (this.state) {
+          case Game.State.MENU:
+          case Game.State.PLAYING:
+          case Game.State.PAUSED:
+          case Game.State.WIN:
+          case Game.State.LOSE:
+          case Game.State.ENDING:
+            break;
+        }
+      }
+
+      render(time) {
+        this.renderer.info.reset();
+        this.pipeline.setPlayerSilhouette(this.player.mesh);
+        this.pipeline.renderScene(this.clearKTest ? this.clearKScene : this.scene, this.isoCamera.camera, time);
+        if (this.refreshDebug) {
+          this.pipelineDebug.textContent = `PASS: ${this.pipeline.debugModeNames[this.pipeline.debugMode]} | SCALE: ${this.pipeline.getScale()}x | CANVAS: ${this.pipeline.canvasWidth}x${this.pipeline.canvasHeight}px | FPS: ${this.fpsAverage.toFixed(1)} | CALLS: ${this.renderer.info.render.calls} | TRIS: ${this.renderer.info.render.triangles}`;
+          this.refreshDebug = false;
+        }
+      }
+    }
+
+    const game = new Game();
+    window.game = game; // TEMP DEBUG: hapus sebelum rilis
+  </script>
+</body>
+</html>
