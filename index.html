@@ -831,13 +831,14 @@
         this.pressed = new Set();
         this.mouse = { x: 0, y: 0 };
         this.moveVector = { x: 0, y: 0 };
+        this.sensitivity = 1.0;
         this.codes = new Set([
           'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight',
-          'KeyE', 'KeyQ', 'KeyR', 'Escape', 'ArrowLeft', 'ArrowRight', 'Space'
+          'KeyE', 'KeyQ', 'KeyR', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'Enter'
         ]);
         window.addEventListener('keydown', (event) => {
           if (!this.codes.has(event.code)) return;
-          if (['ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) event.preventDefault();
+          if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'Enter'].includes(event.code)) event.preventDefault();
           if (!event.repeat && !this.down.has(event.code)) this.pressed.add(event.code);
           this.down.add(event.code);
         });
@@ -873,6 +874,7 @@
 
       endFrame() { this.pressed.clear(); }
       reset() { this.down.clear(); this.pressed.clear(); }
+      setSensitivity(s) { this.sensitivity = Math.max(0.1, s); }
       requestPointerLock() { /* Stub for a later input step. */ }
     }
 
@@ -1557,6 +1559,7 @@
       }
 
       get maxed() { return this.value >= 100; }
+      get isMaxed() { return this.value >= 100; }
     }
 
     // ===== Abilities: Cloak + Decoy (FR-17, FR-18) =====
@@ -1651,6 +1654,145 @@
           }
         }
       }
+    }
+
+    // ===== Developer C: AudioFX (FR-27, FR-29) =====
+    class AudioFX {
+      constructor() { this.ctx = null; this.unlocked = false; this.volume = 0.5; this.muted = false; this._mg = null; }
+      unlock() {
+        if (this.unlocked) return;
+        try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); this.unlocked = true; }
+        catch (e) { console.warn('[AudioFX] Web Audio unavailable'); }
+      }
+      get masterGain() {
+        if (!this._mg && this.ctx) { this._mg = this.ctx.createGain(); this._mg.connect(this.ctx.destination); this._mg.gain.value = this.volume; }
+        return this._mg;
+      }
+      setVolume(v) { this.volume = Math.max(0, Math.min(1, v)); if (this._mg) this._mg.gain.value = this.muted ? 0 : this.volume; }
+      setMuted(m) { this.muted = m; if (this._mg) this._mg.gain.value = m ? 0 : this.volume; }
+      play(type) {
+        if (!this.ctx || !this.unlocked) return;
+        switch (type) {
+          case 'hack': this._tone(440, 0.12, 'square', 0.15); break;
+          case 'breach': this._sweep(300, 900, 0.25, 'sawtooth', 0.2); break;
+          case 'alert': this._tone(880, 0.08, 'square', 0.2); this._tone(660, 0.08, 'square', 0.2, 0.1); break;
+          case 'laser': this._noise(0.12, 0.15); break;
+          case 'pickup': this._sweep(500, 1200, 0.12, 'sine', 0.18); break;
+          case 'cloak': this._sweep(800, 200, 0.25, 'sine', 0.12); break;
+          case 'decoy': this._tone(600, 0.15, 'triangle', 0.15); break;
+          case 'win': [523, 659, 784, 1047].forEach((f, i) => this._tone(f, 0.12, 'sine', 0.18, i * 0.14)); break;
+          case 'lose': [400, 350, 300, 200].forEach((f, i) => this._tone(f, 0.18, 'sawtooth', 0.12, i * 0.2)); break;
+          case 'pause': this._tone(500, 0.08, 'sine', 0.1); break;
+          case 'click': this._tone(700, 0.05, 'sine', 0.08); break;
+        }
+      }
+      _tone(freq, dur, type, vol, delay = 0) {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = type; o.frequency.value = freq;
+        g.gain.setValueAtTime(vol, this.ctx.currentTime + delay);
+        g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + delay + dur);
+        o.connect(g); g.connect(this.masterGain);
+        o.start(this.ctx.currentTime + delay); o.stop(this.ctx.currentTime + delay + dur + 0.05);
+      }
+      _sweep(f1, f2, dur, type, vol) {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = type; o.frequency.setValueAtTime(f1, this.ctx.currentTime);
+        o.frequency.exponentialRampToValueAtTime(f2, this.ctx.currentTime + dur);
+        g.gain.setValueAtTime(vol, this.ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+        o.connect(g); g.connect(this.masterGain); o.start(); o.stop(this.ctx.currentTime + dur + 0.05);
+      }
+      _noise(dur, vol) {
+        const n = this.ctx.sampleRate * dur, buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+        const d = buf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * 0.5;
+        const s = this.ctx.createBufferSource(); s.buffer = buf;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(vol, this.ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+        const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2000;
+        s.connect(f); f.connect(g); g.connect(this.masterGain); s.start(); s.stop(this.ctx.currentTime + dur + 0.05);
+      }
+    }
+
+    // ===== Developer C: MusicSystem (FR-28) =====
+    class MusicSystem {
+      constructor(audio) {
+        this.audio = audio;
+        this.playing = false;
+        this.intensity = 0;
+        this.volume = 0.5;
+        this.oscs = [];
+        this.tempo = 0;
+        this.lfo = null;
+        this.gainNode = null;
+      }
+      setVolume(v) {
+        this.volume = Math.max(0, Math.min(1, v));
+        if (this.gainNode && this.audio.ctx) {
+          this.gainNode.gain.setValueAtTime(this.volume, this.audio.ctx.currentTime);
+        }
+      }
+      start() {
+        if (this.playing || !this.audio.ctx) return;
+        this.playing = true;
+        const ctx = this.audio.ctx;
+        if (!this.gainNode) {
+          this.gainNode = ctx.createGain();
+          this.gainNode.connect(ctx.destination);
+        }
+        this.gainNode.gain.setValueAtTime(this.volume, ctx.currentTime);
+        for (const freq of [65.41, 82.41, 98.00]) {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = 'triangle';
+          o.frequency.value = freq;
+          g.gain.value = 0.03;
+          o.connect(g);
+          g.connect(this.gainNode);
+          o.start();
+          this.oscs.push({ osc: o, gain: g });
+        }
+        this.lfo = ctx.createOscillator();
+        const lg = ctx.createGain();
+        this.lfo.frequency.value = 2;
+        lg.gain.value = 8;
+        this.lfo.connect(lg);
+        if (this.oscs[0]) lg.connect(this.oscs[0].osc.frequency);
+        this.lfo.start();
+      }
+      stop() {
+        this.playing = false;
+        for (const o of this.oscs) try { o.osc.stop(); } catch (e) { }
+        try { this.lfo?.stop(); } catch (e) { }
+        this.oscs = [];
+        this.lfo = null;
+      }
+      setIntensity(v) { this.intensity = Math.max(0, Math.min(1, v)); }
+      update(dt) {
+        if (!this.playing || !this.oscs.length) return;
+        this.tempo += dt;
+        for (const o of this.oscs) {
+          o.osc.detune.value = Math.sin(this.tempo * (1 + this.intensity * 3)) * (5 + this.intensity * 20);
+          o.gain.gain.value = 0.025 + this.intensity * 0.035;
+        }
+        if (this.lfo) this.lfo.frequency.value = 2 + this.intensity * 6;
+      }
+    }
+
+    // ===== Developer C: Storage (FR-20) =====
+    class Storage {
+      static ok() { try { const k = '__t'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return true; } catch (e) { return false; } }
+      static saveScore(lvl, score) { if (!Storage.ok()) return; try { const k = `hfb_best_${lvl}`, c = parseInt(localStorage.getItem(k)) || 0; if (score > c) localStorage.setItem(k, String(score)); } catch (e) { } }
+      static getScore(lvl) { if (!Storage.ok()) return 0; try { return parseInt(localStorage.getItem(`hfb_best_${lvl}`)) || 0; } catch (e) { return 0; } }
+      static loadSettings() { if (!Storage.ok()) return null; try { return JSON.parse(localStorage.getItem('hfb_settings')); } catch (e) { return null; } }
+      static saveSettings(s) { if (!Storage.ok()) return; try { localStorage.setItem('hfb_settings', JSON.stringify(s)); } catch (e) { } }
+    }
+
+    // ===== Developer C: TerminalLog (FR-22) =====
+    class TerminalLog {
+      constructor(max = 4) { this.lines = []; this.max = max; }
+      add(text) { this.lines.push({ text: `> ${text}`, age: 0 }); if (this.lines.length > this.max) this.lines.shift(); }
+      update(dt) { for (const l of this.lines) l.age += dt; this.lines = this.lines.filter(l => l.age < 6); }
+      draw(ctx, x, y) { for (let i = 0; i < this.lines.length; i++) { const l = this.lines[i]; PixelFont.drawText(ctx, l.text, x, y + i * 8, l.age < 4 ? 'g' : 'v'); } }
     }
 
     // ===== Gameplay controller (Developer B) =====
@@ -1807,6 +1949,7 @@
           }
         }
         const hacking = Boolean(hackTarget && this.input.isDown('KeyE'));
+        this.isHacking = hacking;
         for (const node of this.nodes) {
           node.update(dt, { hacking: hacking && node === hackTarget, inRange: node === hackTarget });
         }
@@ -1856,7 +1999,7 @@
       }
     }
 
-    // ===== Game =====
+    // ===== Game (Developer C: UI, Audio, Settings, HUD) =====
     class Game {
       static State = Object.freeze({
         MENU: 'MENU', PLAYING: 'PLAYING', PAUSED: 'PAUSED',
@@ -1877,156 +2020,342 @@
         this.pipeline.setPostEffects({ dither: false, crt: 0, glitch: 0 });
         this.input = new Input(this.pipeline);
 
-        this.pipelineDebug = document.createElement('div');
-        Object.assign(this.pipelineDebug.style, {
-          position: 'fixed', right: '8px', top: '8px', color: '#f8f4ff',
-          font: '10px monospace', textShadow: '1px 1px #000', pointerEvents: 'none'
-        });
-        document.body.append(this.pipelineDebug);
-        this.capabilityDebug = document.createElement('div');
-        Object.assign(this.capabilityDebug.style, {
-          position: 'fixed', right: '8px', top: '24px', color: '#f8f4ff',
-          font: '9px monospace', textShadow: '1px 1px #000', pointerEvents: 'none'
-        });
-        this.capabilityDebug.textContent = this.pipeline.getCapabilityLine();
-        document.body.append(this.capabilityDebug);
+        // Developer C: Audio (FR-27, FR-28, FR-29)
+        this.audioFX = new AudioFX();
+        this.music = new MusicSystem(this.audioFX);
+        this.terminalLog = new TerminalLog();
+        this._wasHacking = false;
+
+        // Developer C: Settings (FR-26)
+        this.settings = { sfxVolume: 70, musicVolume: 50, sensitivity: 5, crt: false, dither: false };
+        const saved = Storage.loadSettings();
+        if (saved) Object.assign(this.settings, saved);
+        this.applySettings();
+
+        // Developer C: Menu state (FR-21)
+        this.menuScreen = 'title';
+        this.menuIndex = 0;
+        this.settingsIndex = 0;
+        this.titlePulse = 0;
         this.fpsElapsed = 0;
         this.fpsFrames = 0;
         this.fpsAverage = 0;
-        this.refreshDebug = false;
-        // TEMP TEST: PixelFont sample and Trace bar; replace with HUD owned by Developer C.
-        this.drawDebugUI();
 
-        this.clearKTest = false;
-        this.clearKScene = new THREE.Scene();
-        this.clearKScene.background = new THREE.Color(Config.palette[0]);
-        // Gameplay (Developer B) owns world/player/level lifecycle; assigns this.world and this.player.
+        // Wire audio events (FR-27)
+        this.events.on('node:breached', (d) => { this.audioFX.play('breach'); this.terminalLog.add(`node_${String(d.index + 1).padStart(2, '0')} breached`); });
+        this.events.on('av:detected', () => this.audioFX.play('alert'));
+        this.events.on('laser:touched', () => this.audioFX.play('laser'));
+        this.events.on('packet:collected', () => { this.audioFX.play('pickup'); this.terminalLog.add('data_packet acquired'); });
+        this.events.on('ability:cloak', () => { this.audioFX.play('cloak'); this.terminalLog.add('cloak engaged'); });
+        this.events.on('ability:decoy', () => { this.audioFX.play('decoy'); this.terminalLog.add('decoy deployed'); });
+        this.events.on('level:won', (d) => { this.audioFX.play('win'); Storage.saveScore(d.level, d.score); this.terminalLog.add('root_gateway accessed'); });
+        this.events.on('level:lost', () => this.audioFX.play('lose'));
+        this.events.on('gateway:opened', () => this.terminalLog.add('root_gateway unlocked'));
+
+        // Gameplay (Developer B)
         this.gameplay = new Gameplay(this);
         this.directionalLight = new THREE.DirectionalLight(0xffffff, 1);
         this.scene.add(this.directionalLight);
-        // TEMP TEST: visual effect toggles owned by Developer A.
-        window.addEventListener('keydown', (event) => {
-          if (event.key === '1') this.pipeline.setPostEffects({ dither: !this.pipeline.dither });
-          if (event.key === '3') this.pipeline.setPostEffects({ outline: !this.pipeline.outline });
-          if (event.key === '4') this.clearKTest = !this.clearKTest;
-          if (event.key === '5') this.pipeline.setPostEffects({ silhouette: !this.pipeline.silhouette });
-          if (event.key === '6') this.pipeline.setPostEffects({ crt: this.pipeline.crt ? 0 : 1 });
-          if (event.code === 'Digit7') this.pipeline.setGlitchIntensity(1);
-          if (event.code === 'Digit8') {
-            this.pipeline.setDebugMode(this.pipeline.debugMode + 1);
-            this.refreshDebug = true;
-          }
-        });
-        window.addEventListener('keyup', (event) => {
-          if (event.code === 'Digit7') this.pipeline.setGlitchIntensity(0);
-        });
 
-        document.addEventListener('visibilitychange', () => {
-          if (document.hidden) this.pauseOnFocusLoss();
-        });
+        // Start in MENU (override PLAYING set by Gameplay.loadLevel)
+        this.state = Game.State.MENU;
+
+        // Auto-pause on focus loss (NFR-10)
+        document.addEventListener('visibilitychange', () => { if (document.hidden) this.pauseOnFocusLoss(); });
         window.addEventListener('blur', () => this.pauseOnFocusLoss());
 
         this.lastTime = 0;
+        this.drawUI();
         requestAnimationFrame(this.frame);
       }
 
-      setState(newState) {
-        if (!Object.values(Game.State).includes(newState)) throw new Error(`Unknown game state: ${newState}`);
-        const previousState = this.state;
-        this.state = newState;
-        this.drawDebugUI();
-        this.events.emit('state:changed', { previousState, newState });
+      applySettings() {
+        this.audioFX.setVolume(this.settings.sfxVolume / 100);
+        this.music.setVolume(this.settings.musicVolume / 100);
+        if (this.input) this.input.setSensitivity(this.settings.sensitivity / 5);
+        this.pipeline.setPostEffects({ crt: this.settings.crt ? 1 : 0, dither: this.settings.dither });
       }
 
-      // TEMP HUD for gameplay testing; Developer C replaces this with the real HUD.
-      drawDebugUI() {
+      setState(newState) {
+        if (!Object.values(Game.State).includes(newState)) throw new Error(`Unknown state: ${newState}`);
+        const prev = this.state;
+        this.state = newState;
+        if (this.music) {
+          if (newState === Game.State.PLAYING && prev !== Game.State.PAUSED) this.music.start();
+          if (newState === Game.State.MENU) this.music.stop();
+        }
+        if (newState === Game.State.LOSE) this.pipeline.setGlitchIntensity(1);
+        else if (newState === Game.State.PLAYING || newState === Game.State.MENU) this.pipeline.setGlitchIntensity(0);
+        this.events.emit('state:changed', { previousState: prev, newState });
+      }
+
+      // ===== Developer C: UI Drawing (FR-21, FR-22, FR-23, FR-25, FR-26) =====
+      drawUI() {
         const ctx = this.pipeline.ui.beginFrame();
-        const gameplay = this.gameplay;
-        if (!gameplay) {
-          PixelFont.drawText(ctx, `STATE ${this.state}`, 4, 4, 'h');
-          this.pipeline.ui.endFrame();
-          return;
-        }
-        const trace = Math.round(gameplay.trace.value);
-        const traceColor = trace >= 70 ? 'R' : trace >= 40 ? 'y' : 'g';
-        PixelFont.drawText(ctx, `TRACE ${trace}%`, 4, 4, traceColor);
-        drawBar(ctx, 4, 12, 64, 6, gameplay.trace.value / 100, traceColor, 'l');
-        PixelFont.drawText(ctx, `NODE ${gameplay.completedNodes}/${gameplay.nodes.length}`, 4, 23, 'C');
-        const seconds = Math.max(0, Math.ceil(gameplay.timeRemaining));
-        const timeText = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-        PixelFont.drawText(ctx, `TIME ${timeText}`, 248, 4, seconds <= 20 ? 'R' : 'h');
-        PixelFont.drawText(ctx, `L${gameplay.level.id}`, 4, 33, 'v');
-
-        const abilities = gameplay.abilities;
-        PixelFont.drawText(ctx, `E HACK`, 4, 158, 'v');
-        PixelFont.drawText(ctx, `Q CLOAK ${abilities.isCloaked ? 'ON' : Math.ceil(abilities.cloakCooldownRemaining)}`, 4, 166, abilities.isCloaked ? 'C' : 'v');
-        PixelFont.drawText(ctx, `R DECOY ${abilities.decoysRemaining}`, 150, 166, 'y');
-        PixelFont.drawText(ctx, `STATE ${this.state}`, 248, 166, 'v');
-
-        const result = gameplay.lastResult;
-        if ((this.state === Game.State.WIN || this.state === Game.State.LOSE || this.state === Game.State.ENDING) && result) {
-          const title = this.state === Game.State.WIN ? 'LEVEL CLEAR' : this.state === Game.State.LOSE ? 'GAME OVER' : 'ALL LEVELS CLEAR';
-          drawTextCentered(ctx, title, 160, 74, this.state === Game.State.LOSE ? 'R' : 'g', 2);
-          drawTextCentered(ctx, result.reason.toUpperCase(), 160, 94, 'h');
-          drawTextCentered(ctx, `SCORE ${result.score}`, 160, 108, 'y');
-          drawTextCentered(ctx, this.state === Game.State.ENDING ? 'SPACE RESTART' : 'SPACE CONTINUE', 160, 124, 'C');
-        } else if (this.state === Game.State.PAUSED) {
-          drawTextCentered(ctx, 'PAUSED', 160, 84, 'h', 2);
-          drawTextCentered(ctx, 'ESC RESUME', 160, 102, 'C');
-        }
+        const W = Config.render.width, H = Config.render.height;
+        if (this.state === Game.State.MENU) this.drawMenuScreen(ctx, W, H);
+        else if (this.state === Game.State.PLAYING) this.drawHUD(ctx, W, H);
+        else if (this.state === Game.State.PAUSED) { this.drawHUD(ctx, W, H); this.drawPauseOverlay(ctx, W, H); }
+        else { this.drawHUD(ctx, W, H); this.drawResultOverlay(ctx, W, H); }
         this.pipeline.ui.endFrame();
       }
 
+      // FR-21: Title screen with Start, How to Play, Settings
+      drawMenuScreen(ctx, W, H) {
+        if (this.menuScreen === 'title') {
+          drawTextCentered(ctx, 'HACKER', W / 2, 28, 'C', 3);
+          drawTextCentered(ctx, 'FIREWALL BREACH', W / 2, 50, 'p', 2);
+          const items = ['START', 'HOW TO PLAY', 'SETTINGS'];
+          for (let i = 0; i < items.length; i++) {
+            const sel = this.menuIndex === i;
+            drawTextCentered(ctx, `${sel ? '> ' : '  '}${items[i]}${sel ? ' <' : ''}`, W / 2, 88 + i * 14, sel ? 'C' : 'v');
+          }
+          drawTextCentered(ctx, 'W/S SELECT  SPACE CONFIRM', W / 2, H - 14, 'l');
+          for (const lvl of Config.levels) {
+            const best = Storage.getScore(lvl.id);
+            if (best > 0) PixelFont.drawText(ctx, `L${lvl.id} BEST ${best}`, 4, H - 36 + (lvl.id - 1) * 8, 'v');
+          }
+        } else if (this.menuScreen === 'howtoplay') {
+          drawTextCentered(ctx, 'HOW TO PLAY', W / 2, 8, 'C', 2);
+          const lines = [
+            ['WASD', 'MOVE', 'g'], ['SHIFT', 'SPRINT', 'g'], ['E HOLD', 'HACK NODE', 'g'],
+            ['Q', 'CLOAK 4S', 'C'], ['R', 'DECOY', 'y'], ['ESC', 'PAUSE', 'v'],
+            ['', '', 'k'],
+            ['GOAL', 'HACK ALL NODES', 'h'], ['', 'REACH ROOT GATEWAY', 'h'],
+            ['WARN', 'KEEP TRACE < 100%', 'p'], ['', 'AVOID AV DRONES', 'R']
+          ];
+          for (let i = 0; i < lines.length; i++) {
+            const [key, desc, color] = lines[i];
+            if (key) PixelFont.drawText(ctx, key, 30, 28 + i * 11, 'w');
+            PixelFont.drawText(ctx, desc, 80, 28 + i * 11, color);
+          }
+          drawTextCentered(ctx, 'ESC BACK', W / 2, H - 14, 'l');
+        } else if (this.menuScreen === 'settings') {
+          drawTextCentered(ctx, 'SETTINGS', W / 2, 8, 'C', 2);
+          const items = [
+            { label: 'SFX VOLUME', value: `${this.settings.sfxVolume}%` },
+            { label: 'MUSIC VOLUME', value: `${this.settings.musicVolume}%` },
+            { label: 'MOUSE SENS', value: `${this.settings.sensitivity}` },
+            { label: 'CRT EFFECT', value: this.settings.crt ? 'ON' : 'OFF' },
+            { label: 'DITHERING', value: this.settings.dither ? 'ON' : 'OFF' }
+          ];
+          for (let i = 0; i < items.length; i++) {
+            const sel = this.settingsIndex === i;
+            const y = 30 + i * 16;
+            PixelFont.drawText(ctx, `${sel ? '>' : ' '} ${items[i].label}`, 24, y, sel ? 'C' : 'v');
+            PixelFont.drawText(ctx, items[i].value, W - 60, y, sel ? 'y' : 'h');
+            if (sel && i < 3) PixelFont.drawText(ctx, 'A/D ADJUST', 36, y + 8, 'l');
+          }
+          drawTextCentered(ctx, 'W/S SEL  A/D ADJ  SPACE TOG  ESC BACK', W / 2, H - 12, 'l');
+        }
+      }
+
+      // FR-22: Full HUD with Trace, Timer, Node, Stamina, Abilities, Terminal Log
+      drawHUD(ctx, W, H) {
+        const gp = this.gameplay; if (!gp) return;
+        // Trace bar - top center (NFR-09: flashing icon for accessibility)
+        const trace = Math.round(gp.trace.value);
+        const traceFlash = trace >= 70 && Math.floor(performance.now() / 300) % 2 === 0;
+        const traceColor = trace >= 70 ? 'R' : trace >= 40 ? 'y' : 'g';
+        drawTextCentered(ctx, `TRACE ${trace}%`, W / 2, 2, traceColor);
+        drawBar(ctx, W / 2 - 40, 10, 80, 5, gp.trace.value / 100, traceFlash ? 'p' : traceColor, 'l');
+        if (trace >= 70) PixelFont.drawText(ctx, '!', W / 2 + 44, 2, traceFlash ? 'p' : 'R');
+        // Node count - top left
+        PixelFont.drawText(ctx, `NODE ${gp.completedNodes}/${gp.nodes.length}`, 4, 2, 'C');
+        for (let i = 0; i < gp.completedNodes; i++) { ctx.fillStyle = PixelFont.color('g'); ctx.fillRect(4 + i * 4, 10, 3, 3); }
+        // Timer - top right
+        const secs = Math.max(0, Math.ceil(gp.timeRemaining));
+        const mm = String(Math.floor(secs / 60)).padStart(2, '0'), ss = String(secs % 60).padStart(2, '0');
+        PixelFont.drawText(ctx, `${mm}:${ss}`, W - 36, 2, secs <= 20 ? 'R' : 'h');
+        if (secs <= 20 && Math.floor(performance.now() / 400) % 2 === 0) PixelFont.drawText(ctx, '!', W - 42, 2, 'R');
+        // Level name & FPS (NFR-01)
+        PixelFont.drawText(ctx, `L${gp.level.id} ${gp.level.name.toUpperCase()}`, 4, 17, 'v');
+        PixelFont.drawText(ctx, `${this.fpsAverage || 60}FPS`, W - 36, 17, 'l');
+        // Stamina bar - bottom left (NFR-09: ! icon when low)
+        const stam = gp.player ? gp.player.stamina / gp.player.maxStamina : 1;
+        PixelFont.drawText(ctx, 'STAM', 4, H - 18, 'v');
+        drawBar(ctx, 24, H - 18, 50, 5, stam, stam < 0.25 ? 'R' : 'y', 'l');
+        if (stam < 0.25) PixelFont.drawText(ctx, '!', 76, H - 18, 'R');
+        // Abilities - bottom center
+        const ab = gp.abilities;
+        if (ab) {
+          const clkText = ab.isCloaked ? 'Q CLOAK ON' : (ab.cloakCooldownRemaining > 0 ? `Q CLK ${Math.ceil(ab.cloakCooldownRemaining)}` : 'Q CLOAK');
+          drawTextCentered(ctx, clkText, W / 2 - 24, H - 10, ab.isCloaked ? 'C' : (ab.cloakCooldownRemaining > 0 ? 'l' : 'g'));
+          drawTextCentered(ctx, `R DCY ${ab.decoysRemaining}`, W / 2 + 40, H - 10, ab.decoysRemaining > 0 ? 'y' : 'l');
+        }
+        // Terminal log - bottom right
+        this.terminalLog.draw(ctx, W - 115, H - 42);
+        // Direction indicator (FR-25)
+        this.drawDirectionIndicator(ctx, W, H, gp);
+      }
+
+      // FR-25: Direction indicator to nearest unbreached node
+      drawDirectionIndicator(ctx, W, H, gp) {
+        if (!gp.player) return;
+        let nearest = null, nearestDist = Infinity;
+        for (const node of gp.nodes) {
+          if (node.complete) continue;
+          const d = node.distanceSqTo(gp.player.position);
+          if (d < nearestDist) { nearest = node; nearestDist = d; }
+        }
+        if (!nearest || nearestDist < 20) return;
+        const dx = nearest.position.x - gp.player.position.x;
+        const dz = nearest.position.z - gp.player.position.z;
+        const angle = Math.atan2(dz, dx);
+        const ax = Math.max(16, Math.min(W - 16, W / 2 + Math.cos(angle) * (W / 2 - 16)));
+        const ay = Math.max(22, Math.min(H - 22, H / 2 + Math.sin(angle) * (H / 2 - 22)));
+        ctx.fillStyle = PixelFont.color('C');
+        ctx.fillRect(Math.round(ax) - 1, Math.round(ay) - 2, 3, 5);
+        ctx.fillRect(Math.round(ax) - 2, Math.round(ay) - 1, 5, 3);
+      }
+
+      // FR-23, FR-05: Pause overlay
+      drawPauseOverlay(ctx, W, H) {
+        ctx.fillStyle = 'rgba(13,11,30,0.6)';
+        ctx.fillRect(0, 0, W, H);
+        drawTextCentered(ctx, 'PAUSED', W / 2, H / 2 - 20, 'h', 2);
+        drawTextCentered(ctx, 'ESC RESUME', W / 2, H / 2 + 2, 'C');
+        drawTextCentered(ctx, 'Q QUIT TO MENU', W / 2, H / 2 + 14, 'v');
+      }
+
+      // FR-23: Win/Lose/Ending result screens
+      drawResultOverlay(ctx, W, H) {
+        ctx.fillStyle = 'rgba(13,11,30,0.5)';
+        ctx.fillRect(0, 0, W, H);
+        const r = this.gameplay.lastResult;
+        if (this.state === Game.State.WIN) {
+          drawTextCentered(ctx, 'LEVEL CLEAR', W / 2, 46, 'g', 2);
+          if (r) {
+            drawTextCentered(ctx, r.reason.toUpperCase(), W / 2, 68, 'h');
+            drawTextCentered(ctx, `SCORE ${r.score}`, W / 2, 82, 'y');
+            const best = Storage.getScore(r.level);
+            if (best > 0) drawTextCentered(ctx, `BEST ${best}`, W / 2, 92, 'v');
+            drawTextCentered(ctx, `TIME ${Math.round(r.timeRemaining)}S  TRACE ${Math.round(r.traceRemaining)}%  PKT ${r.packets}`, W / 2, 108, 'w');
+          }
+          drawTextCentered(ctx, 'SPACE NEXT  ESC MENU', W / 2, 130, 'C');
+        } else if (this.state === Game.State.LOSE) {
+          drawTextCentered(ctx, 'GAME OVER', W / 2, 52, 'R', 2);
+          if (r) drawTextCentered(ctx, r.reason.toUpperCase(), W / 2, 76, 'p');
+          drawTextCentered(ctx, 'SPACE RETRY  ESC MENU', W / 2, 100, 'C');
+        } else if (this.state === Game.State.ENDING) {
+          drawTextCentered(ctx, 'SYSTEM BREACHED', W / 2, 36, 'g', 2);
+          drawTextCentered(ctx, 'ALL LEVELS COMPLETE', W / 2, 58, 'h');
+          if (r) drawTextCentered(ctx, `FINAL SCORE ${r.score}`, W / 2, 78, 'y');
+          let total = 0;
+          for (const l of Config.levels) total += Storage.getScore(l.id);
+          if (total > 0) drawTextCentered(ctx, `TOTAL BEST ${total}`, W / 2, 92, 'v');
+          drawTextCentered(ctx, 'SPACE RESTART  ESC MENU', W / 2, 118, 'C');
+        }
+      }
+
       pauseOnFocusLoss() {
-        if (this.state === Game.State.PLAYING) this.setState(Game.State.PAUSED);
+        if (this.state === Game.State.PLAYING) { this.setState(Game.State.PAUSED); this.audioFX.play('pause'); }
       }
 
       frame = (time) => {
         const dt = this.lastTime === 0 ? 0 : Math.min((time - this.lastTime) / 1000, 0.05);
         this.lastTime = time;
         this.update(dt);
-        this.fpsElapsed += dt;
-        this.fpsFrames++;
-        if (this.fpsElapsed >= 0.5) {
-          this.fpsAverage = this.fpsFrames / this.fpsElapsed;
-          this.fpsElapsed = 0;
-          this.fpsFrames = 0;
-          this.refreshDebug = true;
-        }
         this.render(time / 1000);
         this.input.endFrame();
         requestAnimationFrame(this.frame);
       };
 
       update(dt) {
-        if (this.input.wasPressed('Escape')) {
-          if (this.state === Game.State.PLAYING) this.setState(Game.State.PAUSED);
-          else if (this.state === Game.State.PAUSED) this.setState(Game.State.PLAYING);
+        this.titlePulse += dt;
+        this.fpsFrames++;
+        this.fpsElapsed += dt;
+        if (this.fpsElapsed >= 0.5) {
+          this.fpsAverage = Math.round(this.fpsFrames / this.fpsElapsed);
+          this.fpsFrames = 0;
+          this.fpsElapsed = 0;
         }
-        if (this.input.wasPressed('ArrowLeft')) this.isoCamera.rotate(-1);
-        if (this.input.wasPressed('ArrowRight')) this.isoCamera.rotate(1);
-        this.gameplay.update(dt);
-        this.isoCamera.update(dt);
-        const azimuth = this.isoCamera.azimuth;
-        ToonLight.direction.set(Math.cos(azimuth), 1, -Math.sin(azimuth)).normalize();
-        this.directionalLight.position.copy(ToonLight.direction);
-        this.drawDebugUI();
+        if (this.state === Game.State.MENU) {
+          this.updateMenu();
+        } else {
+          // Escape handling for all non-menu states
+          if (this.input.wasPressed('Escape')) {
+            if (this.state === Game.State.PLAYING) { this.setState(Game.State.PAUSED); this.audioFX.play('pause'); }
+            else if (this.state === Game.State.PAUSED) { this.setState(Game.State.PLAYING); this.audioFX.play('pause'); }
+            else if (this.state === Game.State.WIN || this.state === Game.State.LOSE || this.state === Game.State.ENDING) {
+              this.setState(Game.State.MENU); this.menuScreen = 'title'; this.menuIndex = 0;
+            }
+          }
+          if (this.state === Game.State.PAUSED && this.input.wasPressed('KeyQ')) {
+            this.setState(Game.State.MENU); this.menuScreen = 'title'; this.menuIndex = 0;
+          }
+          if (this.input.wasPressed('ArrowLeft')) this.isoCamera.rotate(-1);
+          if (this.input.wasPressed('ArrowRight')) this.isoCamera.rotate(1);
+          this.gameplay.update(dt);
+          this.isoCamera.update(dt);
+          ToonLight.direction.set(Math.cos(this.isoCamera.azimuth), 1, -Math.sin(this.isoCamera.azimuth)).normalize();
+          this.directionalLight.position.copy(ToonLight.direction);
+          // Glitch intensity follows Trace (FR-38)
+          if (this.state === Game.State.PLAYING) {
+            const t = this.gameplay.trace.value;
+            this.pipeline.setGlitchIntensity(t > 70 ? (t - 70) / 30 * 0.6 : 0);
+          }
+          // Hack sound on start (FR-27)
+          const isHacking = this.gameplay.isHacking || false;
+          if (isHacking && !this._wasHacking) this.audioFX.play('hack');
+          this._wasHacking = isHacking;
+        }
+        this.terminalLog.update(dt);
+        this.music.setIntensity(this.gameplay ? this.gameplay.trace.value / 100 : 0);
+        this.music.update(dt);
+        this.drawUI();
+      }
+
+      // FR-21: Menu navigation
+      updateMenu() {
+        const anyKey = this.input.wasPressed('Space') || this.input.wasPressed('Enter') ||
+          this.input.wasPressed('KeyW') || this.input.wasPressed('KeyS');
+        if (anyKey) this.audioFX.unlock(); // FR-29: audio activation after first interaction
+        if (this.menuScreen === 'title') {
+          if (this.input.wasPressed('KeyW') || this.input.wasPressed('ArrowUp')) { this.menuIndex = (this.menuIndex + 2) % 3; this.audioFX.play('click'); }
+          if (this.input.wasPressed('KeyS') || this.input.wasPressed('ArrowDown')) { this.menuIndex = (this.menuIndex + 1) % 3; this.audioFX.play('click'); }
+          if (this.input.wasPressed('Space') || this.input.wasPressed('Enter')) {
+            this.audioFX.play('click');
+            if (this.menuIndex === 0) { this.gameplay.loadLevel(0); this.terminalLog.add('connection established'); }
+            else if (this.menuIndex === 1) this.menuScreen = 'howtoplay';
+            else { this.menuScreen = 'settings'; this.settingsIndex = 0; }
+          }
+        } else if (this.menuScreen === 'howtoplay') {
+          if (this.input.wasPressed('Escape') || this.input.wasPressed('Space') || this.input.wasPressed('Enter')) {
+            this.menuScreen = 'title'; this.audioFX.play('click');
+          }
+        } else if (this.menuScreen === 'settings') {
+          const totalItems = 5;
+          if (this.input.wasPressed('Escape')) { this.menuScreen = 'title'; Storage.saveSettings(this.settings); this.audioFX.play('click'); }
+          if (this.input.wasPressed('KeyW') || this.input.wasPressed('ArrowUp')) { this.settingsIndex = (this.settingsIndex + totalItems - 1) % totalItems; this.audioFX.play('click'); }
+          if (this.input.wasPressed('KeyS') || this.input.wasPressed('ArrowDown')) { this.settingsIndex = (this.settingsIndex + 1) % totalItems; this.audioFX.play('click'); }
+          const left = this.input.wasPressed('KeyA') || this.input.wasPressed('ArrowLeft');
+          const right = this.input.wasPressed('KeyD') || this.input.wasPressed('ArrowRight');
+          const toggle = this.input.wasPressed('Space') || this.input.wasPressed('Enter');
+          if (this.settingsIndex === 0 && (left || right)) { this.settings.sfxVolume = Math.max(0, Math.min(100, this.settings.sfxVolume + (right ? 10 : -10))); this.applySettings(); }
+          if (this.settingsIndex === 1 && (left || right)) { this.settings.musicVolume = Math.max(0, Math.min(100, this.settings.musicVolume + (right ? 10 : -10))); this.applySettings(); }
+          if (this.settingsIndex === 2 && (left || right)) { this.settings.sensitivity = Math.max(1, Math.min(10, this.settings.sensitivity + (right ? 1 : -1))); this.applySettings(); }
+          if (this.settingsIndex === 3 && toggle) { this.settings.crt = !this.settings.crt; this.applySettings(); }
+          if (this.settingsIndex === 4 && toggle) { this.settings.dither = !this.settings.dither; this.applySettings(); }
+        }
       }
 
       render(time) {
         this.renderer.info.reset();
-        this.pipeline.setPlayerSilhouette(this.player.mesh);
-        if (this.pipeline.silhouetteMesh) this.pipeline.silhouetteMesh.visible = !this.gameplay.abilities.isCloaked;
-        this.pipeline.renderScene(this.clearKTest ? this.clearKScene : this.scene, this.isoCamera.camera, time);
-        if (this.refreshDebug) {
-          this.pipelineDebug.textContent = `PASS: ${this.pipeline.debugModeNames[this.pipeline.debugMode]} | SCALE: ${this.pipeline.getScale()}x | CANVAS: ${this.pipeline.canvasWidth}x${this.pipeline.canvasHeight}px | FPS: ${this.fpsAverage.toFixed(1)} | CALLS: ${this.renderer.info.render.calls} | TRIS: ${this.renderer.info.render.triangles}`;
-          this.refreshDebug = false;
+        if (this.player) {
+          this.pipeline.setPlayerSilhouette(this.player.mesh);
+          if (this.pipeline.silhouetteMesh && this.gameplay?.abilities) this.pipeline.silhouetteMesh.visible = !this.gameplay.abilities.isCloaked;
         }
+        this.pipeline.renderScene(this.scene, this.isoCamera.camera, time);
       }
     }
 
     const game = new Game();
-    window.game = game; // TEMP DEBUG: hapus sebelum rilis
+    window.game = game;
+    window.Game = Game;
+    window.Storage = Storage;
+    window.Palette = Config.palette;
+    window.Config = Config;
   </script>
 </body>
 </html>
