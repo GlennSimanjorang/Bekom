@@ -32,11 +32,60 @@
     };
 
     // ===== Config =====
+    // Semua angka balancing dan data level berada di satu objek (NFR-11).
     const Config = {
       levels: [
-        { id: 1, name: 'Entry Point', targetNodes: 3, avCount: 2, laserGates: 0, timeLimit: 150, layout: makeLayout([[7, 6], [8, 6], [15, 10], [15, 11]]) },
-        { id: 2, name: 'Data Vault', targetNodes: 4, avCount: 3, laserGates: 3, timeLimit: 180, layout: makeLayout([[5, 5], [6, 5], [10, 8], [10, 9], [17, 12], [18, 12], [7, 16]]) },
-        { id: 3, name: 'Core Mainframe', targetNodes: 5, avCount: 5, laserGates: 6, timeLimit: 210, layout: makeLayout([[4, 4], [5, 4], [8, 8], [9, 8], [14, 6], [14, 7], [18, 11], [18, 12], [6, 16], [7, 16], [13, 18]]) }
+        {
+          id: 1, name: 'Entry Point', targetNodes: 3, avCount: 2, laserGates: 0, timeLimit: 150,
+          layout: makeLayout([[7, 6], [8, 6], [15, 10], [15, 11]]),
+          nodes: [[12, 4], [4, 12], [19, 18]],
+          gateway: [21, 21],
+          avRoutes: [
+            [[12, 8], [12, 15], [19, 15], [19, 8]],
+            [[4, 6], [8, 18], [18, 20], [20, 6]]
+          ],
+          lasers: [],
+          packets: [[8, 3], [16, 14]]
+        },
+        {
+          id: 2, name: 'Data Vault', targetNodes: 4, avCount: 3, laserGates: 3, timeLimit: 180,
+          layout: makeLayout([[5, 5], [6, 5], [10, 8], [10, 9], [17, 12], [18, 12], [7, 16]]),
+          nodes: [[12, 4], [4, 13], [19, 7], [13, 19]],
+          gateway: [21, 21],
+          avRoutes: [
+            [[3, 6], [3, 20], [9, 20], [9, 12]],
+            [[14, 3], [20, 3], [20, 16], [14, 16]],
+            [[12, 10], [12, 14], [16, 14], [16, 10]]
+          ],
+          lasers: [
+            { tile: [8, 7], axis: 'x', length: 3 },
+            { tile: [14, 11], axis: 'z', length: 3 },
+            { tile: [11, 17], axis: 'x', length: 3 }
+          ],
+          packets: [[3, 18], [16, 3]]
+        },
+        {
+          id: 3, name: 'Core Mainframe', targetNodes: 5, avCount: 5, laserGates: 6, timeLimit: 210,
+          layout: makeLayout([[4, 4], [5, 4], [8, 8], [9, 8], [14, 6], [14, 7], [18, 11], [18, 12], [6, 16], [7, 16], [13, 18]]),
+          nodes: [[12, 3], [3, 10], [19, 5], [10, 20], [20, 16]],
+          gateway: [21, 21],
+          avRoutes: [
+            [[13, 4], [12, 12], [17, 12], [17, 4]],
+            [[3, 8], [3, 14], [7, 14], [7, 8]],
+            [[18, 4], [20, 8], [16, 14], [14, 8]],
+            [[9, 16], [18, 16], [18, 20], [9, 20]],
+            [[2, 6], [2, 12], [6, 12], [6, 6]]
+          ],
+          lasers: [
+            { tile: [8, 6], axis: 'x', length: 3 },
+            { tile: [12, 9], axis: 'z', length: 3 },
+            { tile: [16, 8], axis: 'x', length: 3 },
+            { tile: [6, 12], axis: 'z', length: 3 },
+            { tile: [14, 16], axis: 'x', length: 3 },
+            { tile: [18, 18], axis: 'z', length: 3 }
+          ],
+          packets: [[3, 20], [16, 3], [11, 11]]
+        }
       ],
       trace: {
         hackPerSecond: 4, visibleAvPerSecond: 12, laserTouch: 20,
@@ -44,10 +93,16 @@
       },
       cloak: { duration: 4, cooldown: 15 },
       decoy: { duration: 5, maxPerLevel: 2, attractRadius: 15 },
-      hack: { duration: 3, radius: 2 },
-      laserGate: { onDuration: 3, offDuration: 2 },
-      av: { visionDistance: 12, visionAngleDegrees: 60, returnToPatrolAfterLost: 5 },
-      dataPacket: { traceReduction: 15, restoresStamina: true },
+      hack: { duration: 3, radius: 2, decayPerSecond: 0.6 },
+      laserGate: { onDuration: 3, offDuration: 2, touchCooldown: 1, beamHeight: 0.6, pillarHeight: 1.3 },
+      av: {
+        visionDistance: 12, visionAngleDegrees: 60, returnToPatrolAfterLost: 5,
+        patrolSpeed: 2.1, chaseSpeed: 3.2, alertDuration: 0.6, contactRadius: 0.55,
+        bodyRadius: 0.34, waypointReachedDistance: 0.25, stuckTimeout: 1.5
+      },
+      gateway: { radius: 1.35 },
+      dataPacket: { traceReduction: 15, restoresStamina: true, pickupRadius: 0.65 },
+      score: { timeWeight: 10, traceWeight: 10, packetBonus: 250 },
       render: { width: 320, height: 180, tileWidth: 16, tileHeight: 8 },
       camera: { pixelsPerUnit: 11.313708498984761 },
       fx: {
@@ -64,6 +119,9 @@
         player: ['c', 'C', 'w'],
         wall: ['t', 'l', 'v'],
         test: ['r', 'R', 'p'], // TODO: tuning
+        nodeInactive: ['r', 'R', 'p'],
+        nodeActive: ['t', 'c', 'g'],
+        antivirus: ['r', 'R', 'p'],
         outline: 'k'
       },
       palette: [
@@ -1020,6 +1078,784 @@
       }
     }
 
+    // ===== Developer B: shared helpers =====
+    const DegToRad = Math.PI / 180;
+
+    function disposeObject(root) {
+      root.traverse((object) => {
+        object.geometry?.dispose?.();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) material?.dispose?.();
+      });
+    }
+
+    function horizontalDistanceSq(a, b) {
+      const dx = a.x - b.x;
+      const dz = a.z - b.z;
+      return dx * dx + dz * dz;
+    }
+
+    // Checkerboard dithering material for danger zones (FR-35, NFR-13).
+    function createDitherMaterial(colorKey) {
+      const color = new THREE.Color(PixelFont.color(colorKey));
+      return new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: new THREE.Vector3(color.r, color.g, color.b) } },
+        vertexShader: `
+          void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `
+          uniform vec3 uColor;
+          void main() {
+            vec2 cell = floor(gl_FragCoord.xy);
+            if (mod(cell.x + cell.y, 2.0) > 0.5) discard;
+            gl_FragColor = vec4(uColor, 1.0);
+          }`,
+        side: THREE.DoubleSide,
+        transparent: false,
+        depthTest: true,
+        depthWrite: false,
+        toneMapped: false
+      });
+    }
+
+    // ===== Node (FR-06, FR-07, FR-08) =====
+    class Node {
+      constructor({ tile, index, world, parent, events }) {
+        this.events = events;
+        this.index = index;
+        this.world = world;
+        this.complete = false;
+        this.progress = 0;
+        this.inRange = false;
+        this.radius = Config.hack.radius;
+        this.lastRingProgress = -1;
+        const point = world.tileToWorld(tile[0], tile[1]);
+        this.position = new THREE.Vector3(point.x, 0, point.z);
+
+        this.inactiveMaterial = createToonMaterial(Config.toon.nodeInactive);
+        this.activeMaterial = createToonMaterial(Config.toon.nodeActive);
+        this.group = new THREE.Group();
+        this.group.position.copy(this.position);
+        parent.add(this.group);
+
+        this.parts = [];
+        const blocks = [
+          { width: 0.68, height: 0.5 },
+          { width: 0.54, height: 0.55 },
+          { width: 0.4, height: 0.42 }
+        ];
+        let height = 0;
+        for (const block of blocks) {
+          const mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(block.width, block.height, block.width),
+            this.inactiveMaterial
+          );
+          mesh.position.y = height + block.height / 2;
+          height += block.height;
+          this.group.add(mesh);
+          this.parts.push(mesh);
+        }
+        this.height = height;
+
+        this.ringGroup = new THREE.Group();
+        this.ringGroup.position.y = height + 0.45;
+        this.ringGroup.visible = false;
+        this.group.add(this.ringGroup);
+        const ringBackground = new THREE.Mesh(
+          new THREE.RingGeometry(0.34, 0.45, 24),
+          new THREE.MeshBasicMaterial({ color: PixelFont.color('l'), side: THREE.DoubleSide, toneMapped: false })
+        );
+        ringBackground.rotation.x = -Math.PI / 2;
+        this.ringGroup.add(ringBackground);
+        this.ringForeground = new THREE.Mesh(
+          new THREE.RingGeometry(0.34, 0.45, 32, 1, Math.PI / 2, 0.0001),
+          new THREE.MeshBasicMaterial({ color: PixelFont.color('g'), side: THREE.DoubleSide, toneMapped: false })
+        );
+        this.ringForeground.rotation.x = -Math.PI / 2;
+        this.ringForeground.position.y = 0.01;
+        this.ringGroup.add(this.ringForeground);
+      }
+
+      distanceSqTo(position) { return horizontalDistanceSq(this.position, position); }
+
+      setRingProgress(progress) {
+        if (Math.abs(progress - this.lastRingProgress) < 0.02 && progress !== 0 && progress !== 1) return;
+        this.lastRingProgress = progress;
+        this.ringForeground.geometry.dispose();
+        this.ringForeground.geometry = new THREE.RingGeometry(
+          0.34, 0.45, 32, 1, Math.PI / 2, Math.max(0.0001, progress * Math.PI * 2)
+        );
+      }
+
+      update(dt, { hacking = false, inRange = false } = {}) {
+        if (this.complete) return;
+        this.inRange = inRange;
+        if (hacking) this.progress = Math.min(1, this.progress + dt / Config.hack.duration);
+        else if (this.progress > 0) this.progress = Math.max(0, this.progress - dt * Config.hack.decayPerSecond);
+        this.ringGroup.visible = inRange || this.progress > 0;
+        this.setRingProgress(this.progress);
+        if (this.progress >= 1) this.finish();
+      }
+
+      finish() {
+        if (this.complete) return;
+        this.complete = true;
+        this.progress = 1;
+        this.ringGroup.visible = false;
+        for (const part of this.parts) part.material = this.activeMaterial;
+        this.events.emit('node:breached', { index: this.index, node: this });
+      }
+    }
+
+    // ===== Root Gateway (FR-09) =====
+    class RootGateway {
+      constructor({ tile, world, parent, events }) {
+        this.events = events;
+        const point = world.tileToWorld(tile[0], tile[1]);
+        this.position = new THREE.Vector3(point.x, 0, point.z);
+        this.open = false;
+        this.group = new THREE.Group();
+        this.group.position.copy(this.position);
+        parent.add(this.group);
+
+        this.lockedMaterial = new THREE.MeshBasicMaterial({ color: PixelFont.color('R'), toneMapped: false });
+        this.openMaterial = new THREE.MeshBasicMaterial({ color: PixelFont.color('g'), toneMapped: false });
+        this.ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.14, 8, 28), this.lockedMaterial);
+        this.ring.position.y = 1.2;
+        this.group.add(this.ring);
+        this.inner = new THREE.Mesh(
+          new THREE.RingGeometry(0.9, 1.0, 24),
+          new THREE.MeshBasicMaterial({ color: PixelFont.color('r'), side: THREE.DoubleSide, toneMapped: false })
+        );
+        this.inner.position.y = 1.2;
+        this.group.add(this.inner);
+      }
+
+      setOpen(open) {
+        if (this.open === open) return;
+        this.open = open;
+        this.ring.material = open ? this.openMaterial : this.lockedMaterial;
+        this.inner.material.color.set(PixelFont.color(open ? 'g' : 'r'));
+        this.events.emit(open ? 'gateway:opened' : 'gateway:closed', { gateway: this });
+      }
+
+      update(dt) {
+        this.ring.rotation.z += dt * (this.open ? 1.4 : 0.4);
+        this.inner.rotation.z -= dt * 0.8;
+        const pulse = 1 + Math.sin(performance.now() / 320) * (this.open ? 0.08 : 0.02);
+        this.ring.scale.setScalar(pulse);
+      }
+
+      contains(position) {
+        return this.open && horizontalDistanceSq(this.position, position) <= Config.gateway.radius ** 2;
+      }
+    }
+
+    // ===== Antivirus (FR-10, FR-11, FR-12, FR-13) =====
+    class Antivirus {
+      static State = Object.freeze({ PATROL: 'Patrol', ALERT: 'Alert', CHASE: 'Chase', RETURN: 'Return' });
+
+      constructor({ route, index, world, parent, events }) {
+        this.world = world;
+        this.events = events;
+        this.index = index;
+        this.waypoints = route.map(([col, row]) => {
+          const point = world.tileToWorld(col, row);
+          return new THREE.Vector3(point.x, 0, point.z);
+        });
+        this.waypointIndex = this.waypoints.length > 1 ? 1 : 0;
+        this.position = this.waypoints[0].clone();
+        this.state = Antivirus.State.PATROL;
+        this.stateTimer = 0;
+        this.lostTimer = 0;
+        this.stuckTimer = 0;
+        this.facing = new THREE.Vector3(0, 0, 1);
+        this.lastSeen = new THREE.Vector3();
+        const next = this.waypoints[this.waypointIndex] ?? this.position;
+        this.facing.set(next.x - this.position.x, 0, next.z - this.position.z);
+        if (this.facing.lengthSq() < 0.0001) this.facing.set(0, 0, 1);
+        this.facing.normalize();
+
+        this.group = new THREE.Group();
+        this.group.position.copy(this.position);
+        parent.add(this.group);
+        const body = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(Config.av.bodyRadius, 0),
+          createToonMaterial(Config.toon.antivirus)
+        );
+        body.position.y = 0.65;
+        this.group.add(body);
+        this.spin = new THREE.Mesh(
+          new THREE.TorusGeometry(0.46, 0.05, 6, 18),
+          new THREE.MeshBasicMaterial({ color: PixelFont.color('p'), toneMapped: false })
+        );
+        this.spin.position.y = 0.65;
+        this.spin.rotation.x = Math.PI / 2;
+        this.group.add(this.spin);
+
+        const coneRadius = Config.av.visionDistance * Math.tan(Config.av.visionAngleDegrees * DegToRad / 2);
+        const coneGeometry = new THREE.ConeGeometry(coneRadius, Config.av.visionDistance, 18, 1, true);
+        coneGeometry.translate(0, -Config.av.visionDistance / 2, 0);
+        coneGeometry.rotateX(-Math.PI / 2);
+        this.cone = new THREE.Mesh(coneGeometry, createDitherMaterial('r'));
+        this.cone.position.y = 0.65;
+        this.group.add(this.cone);
+
+        this.applyFacing();
+      }
+
+      get detectionRadius() { return Config.av.visionDistance; }
+
+      canSee(playerPosition) {
+        const dx = playerPosition.x - this.position.x;
+        const dz = playerPosition.z - this.position.z;
+        const distanceSq = dx * dx + dz * dz;
+        if (distanceSq > Config.av.visionDistance ** 2 || distanceSq < 0.0001) return false;
+        const distance = Math.sqrt(distanceSq);
+        const dot = (dx * this.facing.x + dz * this.facing.z) / distance;
+        if (dot < Math.cos(Config.av.visionAngleDegrees * DegToRad / 2)) return false;
+        return !this.world.raycastWall(
+          { x: this.position.x, z: this.position.z },
+          { x: playerPosition.x, z: playerPosition.z }
+        );
+      }
+
+      blocked(x, z) {
+        const radius = 0.28;
+        return this.world.isBlocked(x - radius, z - radius) || this.world.isBlocked(x + radius, z - radius)
+          || this.world.isBlocked(x - radius, z + radius) || this.world.isBlocked(x + radius, z + radius);
+      }
+
+      moveToward(target, speed, dt) {
+        const dx = target.x - this.position.x;
+        const dz = target.z - this.position.z;
+        const distance = Math.hypot(dx, dz);
+        if (distance < 0.02) return true;
+        const nx = dx / distance;
+        const nz = dz / distance;
+        this.facing.set(nx, 0, nz);
+        const step = Math.min(speed * dt, distance);
+        if (!this.blocked(this.position.x + nx * step, this.position.z + nz * step)) {
+          this.position.x += nx * step;
+          this.position.z += nz * step;
+          this.stuckTimer = 0;
+        } else if (!this.blocked(this.position.x + nx * step, this.position.z)) {
+          this.position.x += nx * step;
+        } else if (!this.blocked(this.position.x, this.position.z + nz * step)) {
+          this.position.z += nz * step;
+        } else {
+          this.stuckTimer += dt;
+        }
+        return distance <= step + 0.02;
+      }
+
+      advanceWaypoint() {
+        this.waypointIndex = (this.waypointIndex + 1) % this.waypoints.length;
+        this.stuckTimer = 0;
+      }
+
+      applyFacing() {
+        this.group.rotation.y = Math.atan2(this.facing.x, this.facing.z);
+      }
+
+      update(dt, { playerPosition, cloaked = false, decoys = [] } = {}) {
+        this.spin.rotation.z += dt * 3;
+        let decoy = null;
+        let decoyDistanceSq = Infinity;
+        for (const candidate of decoys) {
+          const distanceSq = horizontalDistanceSq(this.position, candidate.position);
+          if (distanceSq <= Config.decoy.attractRadius ** 2 && distanceSq < decoyDistanceSq) {
+            decoy = candidate;
+            decoyDistanceSq = distanceSq;
+          }
+        }
+
+        const seesPlayer = !decoy && !cloaked && this.canSee(playerPosition);
+        if (decoy) {
+          this.state = Antivirus.State.CHASE;
+          this.lostTimer = 0;
+          this.stateTimer = 0;
+        } else {
+          if (seesPlayer) {
+            this.lastSeen.copy(playerPosition);
+            this.lostTimer = 0;
+          }
+          switch (this.state) {
+            case Antivirus.State.PATROL:
+            case Antivirus.State.RETURN:
+              if (seesPlayer) {
+                this.state = Antivirus.State.ALERT;
+                this.stateTimer = Config.av.alertDuration;
+              }
+              break;
+            case Antivirus.State.ALERT:
+              this.stateTimer = Math.max(0, this.stateTimer - dt);
+              if (this.stateTimer <= 0) this.state = Antivirus.State.CHASE;
+              break;
+            case Antivirus.State.CHASE:
+              if (!seesPlayer) {
+                this.lostTimer += dt;
+                if (this.lostTimer >= Config.av.returnToPatrolAfterLost) this.state = Antivirus.State.RETURN;
+              }
+              break;
+          }
+        }
+
+        if (this.state === Antivirus.State.PATROL) {
+          const waypoint = this.waypoints[this.waypointIndex];
+          if (waypoint) {
+            const reached = this.moveToward(waypoint, Config.av.patrolSpeed, dt);
+            if (reached || this.stuckTimer >= Config.av.stuckTimeout) this.advanceWaypoint();
+          }
+        } else if (this.state === Antivirus.State.ALERT) {
+          this.faceToward(this.lastSeen);
+        } else if (this.state === Antivirus.State.CHASE) {
+          const target = decoy ? decoy.position : this.lastSeen;
+          if (target) this.moveToward(target, Config.av.chaseSpeed, dt);
+        } else if (this.state === Antivirus.State.RETURN) {
+          const waypoint = this.waypoints[this.waypointIndex];
+          if (waypoint) {
+            const reached = this.moveToward(waypoint, Config.av.patrolSpeed, dt);
+            if (reached || this.stuckTimer >= Config.av.stuckTimeout) {
+              this.advanceWaypoint();
+              this.state = Antivirus.State.PATROL;
+            }
+          } else {
+            this.state = Antivirus.State.PATROL;
+          }
+        }
+
+        this.group.position.set(this.position.x, 0, this.position.z);
+        this.applyFacing();
+
+        const caught = this.state === Antivirus.State.CHASE && !decoy
+          && horizontalDistanceSq(this.position, playerPosition) <= Config.av.contactRadius ** 2;
+        if (seesPlayer) this.events.emit('av:detected', { antivirus: this, playerPosition });
+        return { seesPlayer, caught };
+      }
+
+      faceToward(target) {
+        const dx = target.x - this.position.x;
+        const dz = target.z - this.position.z;
+        if (dx * dx + dz * dz > 0.0001) this.facing.set(dx, 0, dz).normalize();
+      }
+    }
+
+    // ===== Hazards: Laser Gate (FR-14) =====
+    class LaserGate {
+      constructor({ tile, axis = 'x', length = 3, world, parent, events, phase = 0 }) {
+        this.world = world;
+        this.events = events;
+        this.axis = axis;
+        this.length = length;
+        this.phase = phase;
+        this.active = false;
+        this.touchCooldown = 0;
+        const point = world.tileToWorld(tile[0], tile[1]);
+        this.position = new THREE.Vector3(point.x, 0, point.z);
+        this.group = new THREE.Group();
+        this.group.position.copy(this.position);
+        parent.add(this.group);
+
+        const pillarMaterial = createToonMaterial(['v', 'l', 'm']);
+        const pillarGeometry = new THREE.BoxGeometry(0.12, Config.laserGate.pillarHeight, 0.12);
+        const offset = length / 2;
+        this.pillars = [];
+        for (const sign of [-1, 1]) {
+          const pillar = new THREE.Mesh(pillarGeometry, pillarMaterial);
+          pillar.position.set(axis === 'x' ? sign * offset : 0, Config.laserGate.pillarHeight / 2, axis === 'z' ? sign * offset : 0);
+          this.group.add(pillar);
+          this.pillars.push(pillar);
+        }
+        const beamGeometry = axis === 'x'
+          ? new THREE.BoxGeometry(length, 0.08, 0.08)
+          : new THREE.BoxGeometry(0.08, 0.08, length);
+        this.beam = new THREE.Mesh(beamGeometry, createDitherMaterial('R'));
+        this.beam.position.y = Config.laserGate.beamHeight;
+        this.group.add(this.beam);
+      }
+
+      isTouching(position) {
+        if (this.axis === 'x') {
+          return Math.abs(position.z - this.position.z) < 0.35
+            && Math.abs(position.x - this.position.x) <= this.length / 2 + 0.2;
+        }
+        return Math.abs(position.x - this.position.x) < 0.35
+          && Math.abs(position.z - this.position.z) <= this.length / 2 + 0.2;
+      }
+
+      update(dt, playerPosition) {
+        this.touchCooldown = Math.max(0, this.touchCooldown - dt);
+        this.phase += dt;
+        const cycle = Config.laserGate.onDuration + Config.laserGate.offDuration;
+        this.active = (this.phase % cycle) < Config.laserGate.onDuration;
+        this.beam.visible = this.active;
+        if (!this.active || this.touchCooldown > 0 || !this.isTouching(playerPosition)) return false;
+        this.touchCooldown = Config.laserGate.touchCooldown;
+        this.events.emit('laser:touched', { gate: this });
+        return true;
+      }
+    }
+
+    // ===== Hazards: Data Packet (FR-15) =====
+    class DataPacket {
+      constructor({ tile, world, parent, events }) {
+        this.events = events;
+        this.collected = false;
+        const point = world.tileToWorld(tile[0], tile[1]);
+        this.position = new THREE.Vector3(point.x, 0, point.z);
+        this.mesh = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.28, 0),
+          createToonMaterial(['y', 'g', 'W'])
+        );
+        this.mesh.position.set(this.position.x, 0.55, this.position.z);
+        parent.add(this.mesh);
+        this.bobPhase = Math.random() * Math.PI * 2;
+      }
+
+      update(dt, playerPosition, player) {
+        if (this.collected) return false;
+        this.bobPhase += dt;
+        this.mesh.rotation.y += dt * 1.8;
+        this.mesh.position.y = 0.55 + Math.sin(this.bobPhase * 2) * 0.12;
+        if (horizontalDistanceSq(this.position, playerPosition) > Config.dataPacket.pickupRadius ** 2) return false;
+        this.collected = true;
+        this.mesh.visible = false;
+        if (Config.dataPacket.restoresStamina) {
+          player.stamina = player.maxStamina;
+          player.events.emit('stamina:changed', { stamina: player.stamina, maxStamina: player.maxStamina });
+        }
+        this.events.emit('packet:collected', { packet: this });
+        return true;
+      }
+    }
+
+    // ===== TraceSystem (FR-16) =====
+    class TraceSystem {
+      constructor(events) {
+        this.events = events;
+        this.value = 0;
+      }
+
+      reset() { this.set(0); }
+
+      add(amount) { this.set(this.value + amount); }
+
+      set(value) {
+        const clamped = Math.max(0, Math.min(100, value));
+        if (clamped === this.value) return;
+        this.value = clamped;
+        this.events.emit('trace:changed', { trace: this.value });
+      }
+
+      update(dt, { hacking = false, seen = false, idle = false } = {}) {
+        let delta = 0;
+        if (hacking) delta += Config.trace.hackPerSecond * dt;
+        if (seen) delta += Config.trace.visibleAvPerSecond * dt;
+        if (idle && !seen && !hacking) delta -= Config.trace.idleReductionPerSecond * dt;
+        this.set(this.value + delta);
+        return this.value;
+      }
+
+      get maxed() { return this.value >= 100; }
+    }
+
+    // ===== Abilities: Cloak + Decoy (FR-17, FR-18) =====
+    class AbilitySystem {
+      constructor({ player, input, parent, events }) {
+        this.player = player;
+        this.input = input;
+        this.events = events;
+        this.group = new THREE.Group();
+        parent.add(this.group);
+        this.decoys = [];
+        this.reset();
+      }
+
+      reset() {
+        this.cloakRemaining = 0;
+        this.cloakCooldownRemaining = 0;
+        this.decoysRemaining = Config.decoy.maxPerLevel;
+        this.player.cloaked = false;
+        this.player.mesh.visible = true;
+        this.clearDecoys();
+        this.events.emit('abilities:changed', this.getState());
+      }
+
+      clearDecoys() {
+        for (const decoy of this.decoys) {
+          this.group.remove(decoy.mesh);
+          disposeObject(decoy.mesh);
+        }
+        this.decoys.length = 0;
+      }
+
+      get isCloaked() { return this.cloakRemaining > 0; }
+
+      getState() {
+        return {
+          cloakActive: this.isCloaked,
+          cloakRemaining: this.cloakRemaining,
+          cloakCooldown: this.cloakCooldownRemaining,
+          decoysRemaining: this.decoysRemaining,
+          decoyCooldown: 0
+        };
+      }
+
+      activateCloak() {
+        this.cloakRemaining = Config.cloak.duration;
+        this.cloakCooldownRemaining = Config.cloak.cooldown;
+        this.player.cloaked = true;
+        this.player.mesh.visible = false;
+        this.events.emit('ability:cloak', { duration: Config.cloak.duration });
+        this.events.emit('abilities:changed', this.getState());
+      }
+
+      spawnDecoy() {
+        const mesh = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.3, 0),
+          createToonMaterial(['p', 'R', 'y'])
+        );
+        mesh.position.set(this.player.position.x, 0.45, this.player.position.z);
+        this.group.add(mesh);
+        this.decoys.push({ mesh, position: mesh.position, remaining: Config.decoy.duration });
+        this.decoysRemaining -= 1;
+        this.events.emit('ability:decoy', { remaining: this.decoysRemaining });
+        this.events.emit('abilities:changed', this.getState());
+      }
+
+      update(dt) {
+        this.cloakCooldownRemaining = Math.max(0, this.cloakCooldownRemaining - dt);
+        if (this.cloakRemaining > 0) {
+          this.cloakRemaining = Math.max(0, this.cloakRemaining - dt);
+          if (this.cloakRemaining === 0) {
+            this.player.cloaked = false;
+            this.player.mesh.visible = true;
+            this.events.emit('abilities:changed', this.getState());
+          }
+        }
+        if (this.input.wasPressed('KeyQ') && this.cloakCooldownRemaining === 0 && this.cloakRemaining === 0) {
+          this.activateCloak();
+        }
+        if (this.input.wasPressed('KeyR') && this.decoysRemaining > 0) this.spawnDecoy();
+
+        for (let i = this.decoys.length - 1; i >= 0; i--) {
+          const decoy = this.decoys[i];
+          decoy.remaining -= dt;
+          decoy.mesh.rotation.y += dt * 3;
+          decoy.mesh.position.y = 0.45 + Math.sin(decoy.remaining * 6) * 0.08;
+          if (decoy.remaining <= 0) {
+            this.group.remove(decoy.mesh);
+            disposeObject(decoy.mesh);
+            this.decoys.splice(i, 1);
+            this.events.emit('abilities:changed', this.getState());
+          }
+        }
+      }
+    }
+
+    // ===== Gameplay controller (Developer B) =====
+    class Gameplay {
+      constructor(game) {
+        this.game = game;
+        this.events = game.events;
+        this.scene = game.scene;
+        this.input = game.input;
+        this.isoCamera = game.isoCamera;
+        this.levelRoot = null;
+        this.world = null;
+        this.player = null;
+        this.nodes = [];
+        this.antiviruses = [];
+        this.lasers = [];
+        this.packets = [];
+        this.gateway = null;
+        this.trace = new TraceSystem(this.events);
+        this.abilities = null;
+        this.levelIndex = 0;
+        this.timeRemaining = 0;
+        this.packetsCollected = 0;
+        this.lastPlayerPosition = new THREE.Vector3();
+        this.lastResult = null;
+        this.loadLevel(0);
+      }
+
+      get level() { return Config.levels[this.levelIndex]; }
+      get completedNodes() { return this.nodes.filter((node) => node.complete).length; }
+      get allNodesComplete() { return this.nodes.length > 0 && this.completedNodes === this.nodes.length; }
+
+      loadLevel(index) {
+        this.levelIndex = Math.max(0, Math.min(Config.levels.length - 1, index));
+        if (this.levelRoot) {
+          this.scene.remove(this.levelRoot);
+          disposeObject(this.levelRoot);
+        }
+        this.levelRoot = new THREE.Group();
+        this.scene.add(this.levelRoot);
+
+        this.world = new World(this.level);
+        this.levelRoot.add(this.world.root);
+
+        if (!this.player) {
+          this.player = new Player({
+            world: this.world, input: this.input, isoCamera: this.isoCamera,
+            events: this.events, scene: this.scene
+          });
+          this.abilities = new AbilitySystem({
+            player: this.player, input: this.input, parent: this.scene, events: this.events
+          });
+          this.isoCamera.setTarget(this.player.mesh);
+          this.game.player = this.player;
+        } else {
+          this.player.world = this.world;
+          this.player.reset();
+        }
+        this.game.world = this.world;
+        this.game.levelIndex = this.levelIndex;
+
+        this.nodes = (this.level.nodes ?? []).map((tile, nodeIndex) => new Node({
+          tile, index: nodeIndex, world: this.world, parent: this.levelRoot, events: this.events
+        }));
+        this.gateway = this.level.gateway
+          ? new RootGateway({ tile: this.level.gateway, world: this.world, parent: this.levelRoot, events: this.events })
+          : new RootGateway({ tile: this.level.nodes[0], world: this.world, parent: this.levelRoot, events: this.events });
+        this.antiviruses = (this.level.avRoutes ?? []).map((route, avIndex) => new Antivirus({
+          route, index: avIndex, world: this.world, parent: this.levelRoot, events: this.events
+        }));
+        this.lasers = (this.level.lasers ?? []).map((laser, laserIndex) => new LaserGate({
+          ...laser, world: this.world, parent: this.levelRoot, events: this.events,
+          phase: (laserIndex * 1.7) % (Config.laserGate.onDuration + Config.laserGate.offDuration)
+        }));
+        this.packets = (this.level.packets ?? []).map((tile) => new DataPacket({
+          tile, world: this.world, parent: this.levelRoot, events: this.events
+        }));
+
+        this.trace.reset();
+        this.abilities.reset();
+        this.timeRemaining = this.level.timeLimit;
+        this.packetsCollected = 0;
+        this.lastPlayerPosition.copy(this.player.position);
+        this.lastResult = null;
+        this.game.setState(Game.State.PLAYING);
+      }
+
+      advance() {
+        if (this.levelIndex < Config.levels.length - 1) this.loadLevel(this.levelIndex + 1);
+        else this.game.setState(Game.State.ENDING);
+      }
+
+      restart() { this.loadLevel(this.levelIndex); }
+
+      lose(reason) {
+        if (this.game.state !== Game.State.PLAYING) return;
+        this.lastResult = { reason, score: 0, level: this.level.id };
+        this.events.emit('level:lost', { reason, ...this.getSnapshot() });
+        this.game.setState(Game.State.LOSE);
+      }
+
+      win() {
+        if (this.game.state !== Game.State.PLAYING) return;
+        const snapshot = this.getSnapshot();
+        const score = Math.round(
+          snapshot.timeRemaining * Config.score.timeWeight
+          + snapshot.traceRemaining * Config.score.traceWeight
+          + snapshot.packets * Config.score.packetBonus
+        );
+        this.lastResult = { reason: 'Root Gateway reached', score, level: this.level.id, ...snapshot };
+        this.events.emit('level:won', this.lastResult);
+        this.game.setState(Game.State.WIN);
+      }
+
+      getSnapshot() {
+        return {
+          level: this.level.id,
+          name: this.level.name,
+          nodes: this.completedNodes,
+          totalNodes: this.nodes.length,
+          trace: this.trace.value,
+          traceRemaining: 100 - this.trace.value,
+          timeRemaining: Math.max(0, this.timeRemaining),
+          packets: this.packetsCollected
+        };
+      }
+
+      update(dt) {
+        const state = this.game.state;
+        if (state === Game.State.PLAYING) {
+          this.updatePlaying(dt);
+        } else if (state === Game.State.WIN) {
+          if (this.input.wasPressed('Space')) this.advance();
+        } else if (state === Game.State.LOSE) {
+          if (this.input.wasPressed('Space')) this.restart();
+        } else if (state === Game.State.ENDING) {
+          if (this.input.wasPressed('Space')) this.loadLevel(0);
+        }
+      }
+
+      updatePlaying(dt) {
+        this.player.update(dt);
+        this.abilities.update(dt);
+
+        // Hacking: hold E within radius of the nearest incomplete node (FR-06, FR-07).
+        let hackTarget = null;
+        let hackDistanceSq = Infinity;
+        for (const node of this.nodes) {
+          if (node.complete) continue;
+          const distanceSq = node.distanceSqTo(this.player.position);
+          if (distanceSq <= Config.hack.radius ** 2 && distanceSq < hackDistanceSq) {
+            hackTarget = node;
+            hackDistanceSq = distanceSq;
+          }
+        }
+        const hacking = Boolean(hackTarget && this.input.isDown('KeyE'));
+        for (const node of this.nodes) {
+          node.update(dt, { hacking: hacking && node === hackTarget, inRange: node === hackTarget });
+        }
+
+        this.gateway.setOpen(this.allNodesComplete);
+        this.gateway.update(dt);
+
+        let seen = false;
+        for (const antivirus of this.antiviruses) {
+          const result = antivirus.update(dt, {
+            playerPosition: this.player.position,
+            cloaked: this.abilities.isCloaked,
+            decoys: this.abilities.decoys
+          });
+          if (result.seesPlayer) seen = true;
+          if (result.caught) {
+            this.lose('Caught by Antivirus');
+            return;
+          }
+        }
+
+        for (const laser of this.lasers) {
+          if (laser.update(dt, this.player.position)) this.trace.add(Config.trace.laserTouch);
+        }
+        for (const packet of this.packets) {
+          if (packet.update(dt, this.player.position, this.player)) {
+            this.packetsCollected += 1;
+            this.trace.add(-Config.trace.dataPacketReduction);
+          }
+        }
+
+        const idle = horizontalDistanceSq(this.player.position, this.lastPlayerPosition) < 0.000001;
+        this.lastPlayerPosition.copy(this.player.position);
+        this.trace.update(dt, { hacking, seen, idle });
+        if (this.trace.maxed) {
+          this.lose('Connection Traced');
+          return;
+        }
+
+        this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+        if (this.timeRemaining === 0) {
+          this.lose('Session Timeout');
+          return;
+        }
+
+        if (this.gateway.contains(this.player.position)) this.win();
+      }
+    }
+
     // ===== Game =====
     class Game {
       static State = Object.freeze({
@@ -1061,25 +1897,14 @@
         // TEMP TEST: PixelFont sample and Trace bar; replace with HUD owned by Developer C.
         this.drawDebugUI();
 
-        this.levelIndex = 0;
         this.clearKTest = false;
         this.clearKScene = new THREE.Scene();
         this.clearKScene.background = new THREE.Color(Config.palette[0]);
-        this.world = new World(Config.levels[this.levelIndex]);
-        this.scene.add(this.world.root);
-        this.player = new Player({ world: this.world, input: this.input, isoCamera: this.isoCamera, events: this.events, scene: this.scene });
-        this.isoCamera.setTarget(this.player.mesh);
-        this.pipeline.setPlayerSilhouette(this.player.mesh);
-        this.testTowers = [[-3, 0, 1], [-1, -2, 2], [2, -3, 1.5]].map(([x, z, height]) => {
-          const tower = new THREE.Mesh(new THREE.BoxGeometry(1, height, 1), createToonMaterial(Config.toon.test));
-          tower.position.set(x, height / 2, z);
-          this.scene.add(tower);
-          this.world.addBlockerAABB({ minX: x - 0.5, maxX: x + 0.5, minZ: z - 0.5, maxZ: z + 0.5 });
-          return tower;
-        });
+        // Gameplay (Developer B) owns world/player/level lifecycle; assigns this.world and this.player.
+        this.gameplay = new Gameplay(this);
         this.directionalLight = new THREE.DirectionalLight(0xffffff, 1);
         this.scene.add(this.directionalLight);
-        // TEMP TEST: effect toggles and level cycling.
+        // TEMP TEST: visual effect toggles owned by Developer A.
         window.addEventListener('keydown', (event) => {
           if (event.key === '1') this.pipeline.setPostEffects({ dither: !this.pipeline.dither });
           if (event.key === '3') this.pipeline.setPostEffects({ outline: !this.pipeline.outline });
@@ -1090,20 +1915,6 @@
           if (event.code === 'Digit8') {
             this.pipeline.setDebugMode(this.pipeline.debugMode + 1);
             this.refreshDebug = true;
-          }
-          if (event.key === '2') {
-            this.scene.remove(this.world.root);
-            this.levelIndex = (this.levelIndex + 1) % Config.levels.length;
-            this.world = new World(Config.levels[this.levelIndex]);
-            this.scene.add(this.world.root);
-            for (const tower of this.testTowers) {
-              this.world.addBlockerAABB({
-                minX: tower.position.x - 0.5, maxX: tower.position.x + 0.5,
-                minZ: tower.position.z - 0.5, maxZ: tower.position.z + 0.5
-              });
-            }
-            this.player.world = this.world;
-            this.player.reset();
           }
         });
         window.addEventListener('keyup', (event) => {
@@ -1127,11 +1938,42 @@
         this.events.emit('state:changed', { previousState, newState });
       }
 
+      // TEMP HUD for gameplay testing; Developer C replaces this with the real HUD.
       drawDebugUI() {
         const ctx = this.pipeline.ui.beginFrame();
-        PixelFont.drawText(ctx, `STATE ${this.state}`, 4, 4, 'h');
-        PixelFont.drawText(ctx, 'TRACE 28%', 4, 14, 'y');
-        drawBar(ctx, 4, 23, 48, 6, 0.28, 'y', 'l');
+        const gameplay = this.gameplay;
+        if (!gameplay) {
+          PixelFont.drawText(ctx, `STATE ${this.state}`, 4, 4, 'h');
+          this.pipeline.ui.endFrame();
+          return;
+        }
+        const trace = Math.round(gameplay.trace.value);
+        const traceColor = trace >= 70 ? 'R' : trace >= 40 ? 'y' : 'g';
+        PixelFont.drawText(ctx, `TRACE ${trace}%`, 4, 4, traceColor);
+        drawBar(ctx, 4, 12, 64, 6, gameplay.trace.value / 100, traceColor, 'l');
+        PixelFont.drawText(ctx, `NODE ${gameplay.completedNodes}/${gameplay.nodes.length}`, 4, 23, 'C');
+        const seconds = Math.max(0, Math.ceil(gameplay.timeRemaining));
+        const timeText = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+        PixelFont.drawText(ctx, `TIME ${timeText}`, 248, 4, seconds <= 20 ? 'R' : 'h');
+        PixelFont.drawText(ctx, `L${gameplay.level.id}`, 4, 33, 'v');
+
+        const abilities = gameplay.abilities;
+        PixelFont.drawText(ctx, `E HACK`, 4, 158, 'v');
+        PixelFont.drawText(ctx, `Q CLOAK ${abilities.isCloaked ? 'ON' : Math.ceil(abilities.cloakCooldownRemaining)}`, 4, 166, abilities.isCloaked ? 'C' : 'v');
+        PixelFont.drawText(ctx, `R DECOY ${abilities.decoysRemaining}`, 150, 166, 'y');
+        PixelFont.drawText(ctx, `STATE ${this.state}`, 248, 166, 'v');
+
+        const result = gameplay.lastResult;
+        if ((this.state === Game.State.WIN || this.state === Game.State.LOSE || this.state === Game.State.ENDING) && result) {
+          const title = this.state === Game.State.WIN ? 'LEVEL CLEAR' : this.state === Game.State.LOSE ? 'GAME OVER' : 'ALL LEVELS CLEAR';
+          drawTextCentered(ctx, title, 160, 74, this.state === Game.State.LOSE ? 'R' : 'g', 2);
+          drawTextCentered(ctx, result.reason.toUpperCase(), 160, 94, 'h');
+          drawTextCentered(ctx, `SCORE ${result.score}`, 160, 108, 'y');
+          drawTextCentered(ctx, this.state === Game.State.ENDING ? 'SPACE RESTART' : 'SPACE CONTINUE', 160, 124, 'C');
+        } else if (this.state === Game.State.PAUSED) {
+          drawTextCentered(ctx, 'PAUSED', 160, 84, 'h', 2);
+          drawTextCentered(ctx, 'ESC RESUME', 160, 102, 'C');
+        }
         this.pipeline.ui.endFrame();
       }
 
@@ -1157,31 +1999,24 @@
       };
 
       update(dt) {
-        this.player.update(dt);
-        if (this.input.wasPressed('ArrowLeft')) this.isoCamera.rotate(-1);
-        if (this.input.wasPressed('ArrowRight')) this.isoCamera.rotate(1);
         if (this.input.wasPressed('Escape')) {
           if (this.state === Game.State.PLAYING) this.setState(Game.State.PAUSED);
           else if (this.state === Game.State.PAUSED) this.setState(Game.State.PLAYING);
         }
+        if (this.input.wasPressed('ArrowLeft')) this.isoCamera.rotate(-1);
+        if (this.input.wasPressed('ArrowRight')) this.isoCamera.rotate(1);
+        this.gameplay.update(dt);
         this.isoCamera.update(dt);
         const azimuth = this.isoCamera.azimuth;
         ToonLight.direction.set(Math.cos(azimuth), 1, -Math.sin(azimuth)).normalize();
         this.directionalLight.position.copy(ToonLight.direction);
-        switch (this.state) {
-          case Game.State.MENU:
-          case Game.State.PLAYING:
-          case Game.State.PAUSED:
-          case Game.State.WIN:
-          case Game.State.LOSE:
-          case Game.State.ENDING:
-            break;
-        }
+        this.drawDebugUI();
       }
 
       render(time) {
         this.renderer.info.reset();
         this.pipeline.setPlayerSilhouette(this.player.mesh);
+        if (this.pipeline.silhouetteMesh) this.pipeline.silhouetteMesh.visible = !this.gameplay.abilities.isCloaked;
         this.pipeline.renderScene(this.clearKTest ? this.clearKScene : this.scene, this.isoCamera.camera, time);
         if (this.refreshDebug) {
           this.pipelineDebug.textContent = `PASS: ${this.pipeline.debugModeNames[this.pipeline.debugMode]} | SCALE: ${this.pipeline.getScale()}x | CANVAS: ${this.pipeline.canvasWidth}x${this.pipeline.canvasHeight}px | FPS: ${this.fpsAverage.toFixed(1)} | CALLS: ${this.renderer.info.render.calls} | TRIS: ${this.renderer.info.render.triangles}`;
